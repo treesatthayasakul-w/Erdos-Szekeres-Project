@@ -784,7 +784,7 @@ def fig_group_grid(points, groups, columns=8):
     fig, axes = plt.subplots(rows, columns, squeeze=False,
                              figsize=(WIDTH, rows * (WIDTH / columns + 0.16)))
     for ax in axes.flat[len(groups):]:
-        ax.set_visible(False)
+        ax.axis("off")
     for ax, five in zip(axes.flat, groups):
         corners, inside = split_group(points, five)
         outline(ax, xy, corners, *((MUTED, 0.10) if inside else (ORANGE, 0.18)), 0.9)
