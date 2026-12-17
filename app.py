@@ -7,7 +7,6 @@ found, and a joint conclusion, written up as a report on a web page.
 Run:    streamlit run app.py --theme.base light
 Needs:  streamlit, numpy, matplotlib   (pandas comes with streamlit)
         thanawat_analysis.R and the folder thanawat (shown in Part II)
-        a Thai font for the figures (packages.txt installs one on Streamlit Cloud)
 
 The figures are drawn for a light page, which is why the command above asks
 for the light theme.
@@ -736,7 +735,7 @@ def pattern_check(n=100_000, seed=SEED):
 
 
 # ===========================================================================
-# E. FIGURES (matplotlib; every function returns a figure)
+# E. FIGURES (matplotlib; every function returns a figure; text always in English)
 # ===========================================================================
 
 SURFACE, INK, INK_2, MUTED = "#fcfcfb", "#0b0b0b", "#52514e", "#898781"
@@ -746,36 +745,16 @@ BLUE, ORANGE, AQUA = "#2a78d6", "#eb6834", "#1baf7a"
 # One fixed colour per method, used in every figure.
 METHOD_ORDER = ["ga", "greedy", "random"]
 METHOD_COLOR = {"ga": BLUE, "greedy": ORANGE, "random": AQUA}
-METHOD_LABEL = {"ga": ("Genetic algorithm", "Genetic Algorithm"),
-                "greedy": ("Greedy search", "การค้นหาแบบละโมบ (Greedy)"),
-                "random": ("Random search", "การค้นหาแบบสุ่ม")}
+METHOD_LABEL = {"ga": "Genetic algorithm", "greedy": "Greedy search", "random": "Random search"}
 
 WIDTH = 7.2  # inches: figures are drawn for the width of the page column
 
 _installed = {font.name for font in font_manager.fontManager.ttflist}
 FONT = next((name for name in ("Segoe UI", "Helvetica Neue", "Arial") if name in _installed),
             "DejaVu Sans")
-THAI_FONTS = ("Leelawadee UI", "Thonburi", "Sukhumvit Set", "Tahoma", "Loma", "Garuda", "Waree")
-
-
-def thai_font():
-    """Name of an installed font with Thai letters, or None."""
-    def installed():
-        names = {font.name for font in font_manager.fontManager.ttflist
-                 if Path(font.fname).exists()}
-        return next((name for name in THAI_FONTS if name in names), None)
-
-    if installed() is None:
-        for path in font_manager.findSystemFonts():
-            if Path(path).stem.split("-")[0] in THAI_FONTS:
-                font_manager.fontManager.addfont(path)
-    return installed()
-
-
-FONT_TH = thai_font()
 
 plt.rcParams.update({
-    "font.family": [FONT, FONT_TH] if FONT_TH else FONT,
+    "font.family": FONT,
     "font.size": 10,
     "figure.facecolor": SURFACE, "axes.facecolor": SURFACE, "savefig.facecolor": SURFACE,
     "text.color": INK, "axes.labelcolor": INK_2, "axes.titlecolor": INK,
@@ -923,8 +902,8 @@ def fig_histogram(counts, title, note):
     ax.set_xlim(-1, last + 1)
     ax.set_title(title, pad=24)
     ax.text(0, 1.025, note, transform=ax.transAxes, color=INK_2, fontsize=9.5, va="bottom")
-    ax.set_xlabel(L("Number of convex pentagons (out of 56 groups of five points)", "จำนวนรูปห้าเหลี่ยมนูน (จากกลุ่มห้าจุดทั้งหมด 56 กลุ่ม)"))
-    ax.set_ylabel(L("Share of configurations", "สัดส่วนของรูปแบบ"))
+    ax.set_xlabel("Number of convex pentagons (out of 56 groups of five points)")
+    ax.set_ylabel("Share of configurations")
     fig.tight_layout()
     return fig
 
@@ -940,9 +919,9 @@ def fig_trace(result):
     ax.yaxis.set_major_locator(MaxNLocator(integer=True))
     ax.grid(True, axis="y")
     ax.set_axisbelow(True)
-    ax.set_title(L("Best fitness during the run", "ค่าความเหมาะสมที่ดีที่สุดระหว่างการค้นหา (ยิ่งต่ำยิ่งดี)"))
-    ax.set_xlabel(L("Configurations evaluated", "จำนวนรูปแบบที่ตรวจ"))
-    ax.set_ylabel(L("Best fitness so far", "ค่าความเหมาะสมที่ดีที่สุด"))
+    ax.set_title("Best fitness during the run")
+    ax.set_xlabel("Configurations evaluated")
+    ax.set_ylabel("Best fitness so far")
     fig.tight_layout()
     return fig
 
@@ -955,11 +934,11 @@ def fig_success_curve(outcomes, title):
         found = np.sort([r.evals for r in runs if r.success])
         share = np.arange(1, len(found) + 1) / len(runs)
         median = np.median([r.evals if r.success else np.inf for r in runs])
-        median_text = f"{median:,.0f}" if np.isfinite(median) else L(f"over {BUDGET:,}", f"เกิน {BUDGET:,}")
+        median_text = f"{median:,.0f}" if np.isfinite(median) else f"over {BUDGET:,}"
         ax.step(np.concatenate([found[:1], found, [BUDGET]]),
                 np.concatenate([[0], share, share[-1:]]),
                 where="post", color=METHOD_COLOR[method], linewidth=2,
-                label=f"{say(METHOD_LABEL[method])} ({L("median", "มัธยฐาน")} {median_text})")
+                label=f"{METHOD_LABEL[method]} (median {median_text})")
     ax.set_xscale("log")
     ax.set_xlim(1, BUDGET)
     ax.set_ylim(0, 1.03)
@@ -967,8 +946,8 @@ def fig_success_curve(outcomes, title):
     ax.grid(True, axis="y")
     ax.set_axisbelow(True)
     ax.set_title(title)
-    ax.set_xlabel(L("Configurations evaluated (log scale)", "จำนวนรูปแบบที่ตรวจ (สเกลลอการิทึม)"))
-    ax.set_ylabel(L("Runs that have found\na valid configuration", "สัดส่วนรอบที่พบ\nรูปแบบที่ผ่านเงื่อนไข"))
+    ax.set_xlabel("Configurations evaluated (log scale)")
+    ax.set_ylabel("Runs that have found\na valid configuration")
     ax.legend(loc="upper left", fontsize=9, handlelength=1.4, labelcolor=INK_2)
     fig.tight_layout()
     return fig
@@ -989,7 +968,7 @@ def fig_convergence(outcomes, title):
     for method in METHOD_ORDER:
         curves = np.array([best_so_far(r, grid) for r in outcomes[method]])
         ax.plot(grid, np.median(curves, axis=0), color=METHOD_COLOR[method],
-                linewidth=2, label=say(METHOD_LABEL[method]))
+                linewidth=2, label=METHOD_LABEL[method])
     ax.set_xscale("log")
     ax.set_xlim(1, BUDGET)
     ax.set_ylim(bottom=0)
@@ -997,8 +976,8 @@ def fig_convergence(outcomes, title):
     ax.grid(True, axis="y")
     ax.set_axisbelow(True)
     ax.set_title(title)
-    ax.set_xlabel(L("Configurations evaluated (log scale)", "จำนวนรูปแบบที่ตรวจ (สเกลลอการิทึม)"))
-    ax.set_ylabel(L("Best fitness so far,\nmedian of the runs", "ค่าความเหมาะสมที่ดีที่สุด\n(มัธยฐานของทุกรอบ)"))
+    ax.set_xlabel("Configurations evaluated (log scale)")
+    ax.set_ylabel("Best fitness so far,\nmedian of the runs")
     ax.legend(loc="upper right", fontsize=9, handlelength=1.4, labelcolor=INK_2)
     fig.tight_layout()
     return fig
@@ -1012,9 +991,9 @@ def fig_guided(before, after):
             a, b = before[target][method], after[target][method]
             ax.plot([a, b], [row, row], color=AXIS, linewidth=2, zorder=1)
             ax.scatter([a], [row], s=60, color=MUTED, zorder=2,
-                       label=L("Uniform start", "เริ่มแบบสุ่ม") if row == 0 else None)
+                       label="Uniform start" if row == 0 else None)
             ax.scatter([b], [row], s=60, color=BLUE, zorder=2,
-                       label=L("Pattern start", "เริ่มจากโครงสร้าง") if row == 0 else None)
+                       label="Pattern start" if row == 0 else None)
             for value, other, colour in ((a, b, INK_2), (b, a, BLUE)):
                 side = 1 if value > other or (value == other and colour == INK_2) else -1
                 ax.annotate(f"{value:,.0f}", (value, row), xytext=(8 * side, 0),
@@ -1024,14 +1003,14 @@ def fig_guided(before, after):
         ax.set_xlim(3, 400_000)
         ax.set_xticks([10, 1000, 100_000], ["10", "1,000", "100,000"])
         ax.minorticks_off()
-        ax.set_yticks(range(3), [say(METHOD_LABEL[m]) for m in reversed(METHOD_ORDER)]
+        ax.set_yticks(range(3), [METHOD_LABEL[m] for m in reversed(METHOD_ORDER)]
                       if target == "basic" else [""] * 3)
         ax.tick_params(axis="y", length=0, labelcolor=INK_2)
         ax.set_ylim(-0.5, 2.6)
         ax.grid(True, axis="x")
         ax.set_axisbelow(True)
-        ax.set_title({"basic": L("Basic target", "เป้าหมาย Basic"), "robust": L("Robust target", "เป้าหมาย Robust")}[target])
-        ax.set_xlabel(L("Median evaluations (log scale)", "มัธยฐานจำนวนที่ตรวจ (สเกลลอการิทึม)"))
+        ax.set_title({"basic": "Basic target", "robust": "Robust target"}[target])
+        ax.set_xlabel("Median evaluations (log scale)")
     handles, names = axes[0].get_legend_handles_labels()
     fig.tight_layout(rect=(0, 0.08, 1, 1))
     fig.legend(handles, names, loc="lower center", ncols=2, fontsize=9, labelcolor=INK_2)
@@ -1092,12 +1071,12 @@ CODE_BOX = ("background: #f6f6f4; color: #0b0b0b; border-radius: 0.5rem; "
             "white-space: pre; font: 0.8rem/1.5 Menlo, Consolas, 'Courier New', monospace;")
 
 CODE_TABS = {
-    ("Random generator", "สุ่มจุด"): ("random_configs",),
-    ("Genetic algorithm", "Genetic Algorithm"): ("fitness", "genetic_search"),
-    ("Verification", "การตรวจสอบ"): ("orient", "convex_hull", "verify", "evaluate"),
-    ("Random and greedy search", "การค้นหาแบบสุ่มและละโมบ"): ("random_search", "greedy_search"),
-    ("Pattern start", "เริ่มจากโครงสร้าง"): ("pattern_configs",),
-    ("Datasets", "ชุดข้อมูล"): ("order_type", "shape_signature", "build_valid_dataset", "collect_random"),
+    "Random generator": ("random_configs",),
+    "Genetic algorithm": ("fitness", "genetic_search"),
+    "Verification": ("orient", "convex_hull", "verify", "evaluate"),
+    "Random and greedy search": ("random_search", "greedy_search"),
+    "Pattern start": ("pattern_configs",),
+    "Datasets": ("order_type", "shape_signature", "build_valid_dataset", "collect_random"),
 }
 
 GROUP_KINDS = (
@@ -1217,7 +1196,7 @@ def first_pentagon(config):
 
 def part_source_code(seed):
     heading("source-code")
-    for tab, names in zip(st.tabs([say(name) for name in CODE_TABS]), CODE_TABS.values()):
+    for tab, names in zip(st.tabs(list(CODE_TABS)), CODE_TABS.values()):
         with tab:
             show_code("\n\n".join(without_comments(inspect.getsource(globals()[name]))
                                   for name in names))
@@ -1269,23 +1248,17 @@ def part_collection(seed):
     with st.spinner(L("Counting convex pentagons...", "กำลังนับห้าเหลี่ยมนูน...")):
         survey = cached_survey(survey_size, seed)
     show(fig_histogram(survey["counts"],
-                       L(f"Convex pentagons in {survey_size:,} random configurations",
-                         f"จำนวนห้าเหลี่ยมนูนในรูปแบบสุ่ม {survey_size:,} รูปแบบ"),
-                       L(f"{survey['n_valid']:,} have none: "
-                         f"1 in {survey_size / max(survey['n_valid'], 1):,.0f}",
-                         f"ไม่มีห้าเหลี่ยมนูนเลย {survey['n_valid']:,} รูปแบบ หรือ "
-                         f"1 ใน {survey_size / max(survey['n_valid'], 1):,.0f}")))
+                       f"Convex pentagons in {survey_size:,} random configurations",
+                       f"{survey['n_valid']:,} have none: "
+                         f"1 in {survey_size / max(survey['n_valid'], 1):,.0f}"))
 
 
 # --------------------------------------------------------------------------
 # 3. Visualizations of selected configurations
 # --------------------------------------------------------------------------
 
-TARGET_NAME = {"basic": ("Basic target", "เป้าหมาย Basic"),
-               "robust": ("Robust target (margin at least 0.02)",
-                          "เป้าหมาย Robust (ระยะเผื่ออย่างน้อย 0.02)")}
-DATASETS = {"random": ("Random configurations", "รูปแบบสุ่ม"),
-            "valid": ("Valid configurations", "รูปแบบที่ไม่มีห้าเหลี่ยมนูน")}
+TARGET_NAME = {"basic": "Basic target", "robust": "Robust target (margin at least 0.02)"}
+DATASETS = {"random": "Random configurations", "valid": "Valid configurations"}
 
 
 def part_visualizations(seed):
@@ -1497,9 +1470,9 @@ def show_configuration(row, seed):
                                        L("Points ", "จุด ") + " ".join(str(i + 1) for i in five))
     with picture:
         show(fig_points(points, five=highlighted, lines=lines))
-    tabs = [L("56 groups of five", "กลุ่มห้าจุดทั้ง 56 กลุ่ม")]
+    tabs = ["56 groups of five"]
     if row["n_convex_pentagons"]:
-        tabs.append(L("Genetic algorithm from here", "รัน Genetic Algorithm จากรูปแบบนี้"))
+        tabs.append("Genetic algorithm from here")
     tabs = st.tabs(tabs)
     with tabs[0]:
         show_all_groups(points)
@@ -1559,11 +1532,11 @@ tile_grid = (st.components.v2.component("config_tiles", css=TILE_CSS, js=TILE_JS
 @fragment
 def explore(random_rows, valid_rows, seed):
     if hasattr(st, "segmented_control"):
-        dataset = st.segmented_control("Dataset", list(DATASETS), format_func=lambda name: say(DATASETS[name]),
+        dataset = st.segmented_control("Dataset", list(DATASETS), format_func=DATASETS.get,
                                        default="random", key="dataset",
                                        label_visibility="collapsed") or "random"
     else:
-        dataset = st.radio("Dataset", list(DATASETS), format_func=lambda name: say(DATASETS[name]),
+        dataset = st.radio("Dataset", list(DATASETS), format_func=DATASETS.get,
                            horizontal=True, label_visibility="collapsed")
     rows = random_rows if dataset == "random" else valid_rows
     st.caption(L(f"{len(rows)} configurations, points only. Click one to see it below.", f"{len(rows)} รูปแบบ แสดงเฉพาะจุด กดที่รูปเพื่อดูรายละเอียดด้านล่าง"))
@@ -1598,25 +1571,25 @@ def reading(rows):
     medians = [number_text(row["median_evals"]) for row in (ga, greedy, rand)]
     text = [L("A typical run of the genetic algorithm needed {} evaluations, greedy search {} "
               "and random search {}.",
-              "โดยทั่วไป Genetic Algorithm ตรวจ {} รูปแบบจึงพบคำตอบ การค้นหาแบบละโมบ {} "
-              "และการค้นหาแบบสุ่ม {}").format(*medians)]
+              "โดยทั่วไป Genetic Algorithm ตรวจ {} รูปแบบจึงพบคำตอบ Greedy search {} "
+              "และ Random search {}").format(*medians)]
     if np.isfinite(ga["median_evals"]) and np.isfinite(rand["median_evals"]):
         ratio = rand["median_evals"] / ga["median_evals"]
         ratio = f"{ratio:.1f}" if ratio < 10 else f"{ratio:.0f}"
         text.append(L(f"Random search needed about {ratio} times as many evaluations as "
                       "the genetic algorithm.",
-                      f"การค้นหาแบบสุ่มต้องตรวจมากกว่า Genetic Algorithm ราว {ratio} เท่า"))
+                      f"Random search ต้องตรวจมากกว่า Genetic Algorithm ราว {ratio} เท่า"))
     p = greedy["p_value_vs_ga"]
     if p >= 0.05:
         text.append(L("The genetic algorithm and greedy search are not clearly different: "
                       f"the gap between them is within the variation from run to run (p = {p:.2f}).",
-                      "Genetic Algorithm กับการค้นหาแบบละโมบไม่ต่างกันชัดเจน "
+                      "Genetic Algorithm กับ Greedy search ไม่ต่างกันชัดเจน "
                       f"ผลต่างอยู่ในช่วงความแปรผันระหว่างรอบ (p = {p:.2f})"))
     else:
         ga_faster = ga["median_evals"] < greedy["median_evals"]
         text.append(L(f"{'The genetic algorithm' if ga_faster else 'Greedy search'} was the faster "
                       f"of the genetic algorithm and greedy search in these runs (p = {p:.3f}).",
-                      f"เมื่อเทียบสองวิธีนี้ {'Genetic Algorithm' if ga_faster else 'การค้นหาแบบละโมบ'} "
+                      f"เมื่อเทียบสองวิธีนี้ {'Genetic Algorithm' if ga_faster else 'Greedy search'} "
                       f"เร็วกว่าในการทดลองนี้ (p = {p:.3f})"))
     return " ".join(text)
 
@@ -1629,12 +1602,12 @@ def part_comparison(seed):
     results = remembered(("comparison", runs, seed),
                          lambda progress: compare_methods(runs, seed, progress=progress),
                          L("Running the three search methods...", "กำลังรันวิธีค้นหาทั้งสาม..."))
-    for tab, target in zip(st.tabs([say(TARGET_NAME[t]) for t in TARGETS]), TARGETS):
+    for tab, target in zip(st.tabs([TARGET_NAME[t] for t in TARGETS]), TARGETS):
         with tab:
             rows = summarise(results[target])
             by = {row["method"]: row for row in rows}
             st.dataframe(pd.DataFrame([{
-                L("Method", "วิธี"): say(METHOD_LABEL[method]),
+                L("Method", "วิธี"): METHOD_LABEL[method],
                 L("Succeeded", "สำเร็จ"): f"{by[method]['success_rate']:.0%}",
                 L("Median evaluations", "มัธยฐานจำนวนที่ตรวจ"): number_text(by[method]["median_evals"]),
                 L("90% of runs within", "90% ของรอบพบภายใน"): number_text(by[method]["p90_evals"]),
@@ -1644,9 +1617,9 @@ def part_comparison(seed):
             } for method in METHOD_ORDER]), hide_index=True)
             st.markdown(reading(rows))
             show(fig_success_curve(results[target],
-                                   L("Share of runs with a valid configuration, by evaluations used", "สัดส่วนรอบที่พบรูปแบบที่ผ่านเงื่อนไข เทียบกับจำนวนที่ตรวจ")))
+                                   "Share of runs with a valid configuration, by evaluations used"))
             show(fig_convergence(results[target],
-                                 L("Median best fitness, by evaluations used", "มัธยฐานของค่าความเหมาะสมที่ดีที่สุด (ยิ่งต่ำยิ่งดี)")))
+                                 "Median best fitness, by evaluations used"))
 
 
 # --------------------------------------------------------------------------
@@ -1654,16 +1627,16 @@ def part_comparison(seed):
 # --------------------------------------------------------------------------
 
 R_SCRIPT = Path(__file__).with_name("thanawat_analysis.R")
-R_TABS = {("Feature extraction", "การสกัดคุณลักษณะ"): ("is_convex_polygon <-", "feat_A <-"),
-          ("Clustering", "การจัดกลุ่ม"): ("feature_cols <-", "df_model <-"),
-          ("Classification", "การจำแนกประเภท"): ("df_model <-", "plot_point_config <-"),
-          ("Figures", "กราฟและภาพ"): ("plot_point_config <-", None)}
+R_TABS = {"Feature extraction": ("is_convex_polygon <-", "feat_A <-"),
+          "Clustering": ("feature_cols <-", "df_model <-"),
+          "Classification": ("df_model <-", "plot_point_config <-"),
+          "Figures": ("plot_point_config <-", None)}
 
 
 def part_analysis_code():
     heading("analysis-code")
     script = R_SCRIPT.read_text(encoding="utf-8")
-    for tab, (start, end) in zip(st.tabs([say(name) for name in R_TABS]), R_TABS.values()):
+    for tab, (start, end) in zip(st.tabs(list(R_TABS)), R_TABS.values()):
         with tab:
             stop = script.index(end) if end else len(script)
             show_code(script[script.index(start):stop].strip())
@@ -1693,7 +1666,7 @@ def part_clustering():
     st.markdown(L("Hierarchical clustering (Ward's method, k = 4) of the 129 valid configurations, "
                   "using 11 features that do not depend on position or scale.",
                   "นำรูปแบบการจัดวางจุด 8 จุดที่ไม่มีห้าเหลี่ยมนูน 129 รูปแบบ มาสกัดคุณลักษณะทางเรขาคณิต 11 ตัว"
-                  "ที่ไม่แปรเปลี่ยนตามพิกัดและขนาด แล้วจัดกลุ่มแบบลำดับชั้นด้วยวิธี Ward (k = 4)"))
+                  "ที่ไม่แปรเปลี่ยนตามพิกัดและขนาด แล้วจัดกลุ่มด้วย Hierarchical Clustering (Ward's method, k = 4)"))
     st.dataframe(pd.DataFrame({L("Structure", "โครงสร้าง"): ["3-4-1", "4-4"],
                                "Cluster 1": [0, 34], "Cluster 2": [46, 0],
                                "Cluster 3": [0, 14], "Cluster 4": [35, 0]}), hide_index=True)
@@ -1828,8 +1801,8 @@ def part_guided_search(seed):
                   "ส่วนอื่นของวิธีค้นหาทั้งสามเหมือนเดิม"))
     samples = np.random.default_rng([seed, 7])
     show(fig_gallery([*random_configs(samples, 5), *pattern_configs(samples, 5)],
-                     [L("Uniform start", "เริ่มแบบสุ่ม")] * 5
-                     + [L("Pattern start", "เริ่มจากโครงสร้าง")] * 5))
+                     ["Uniform start"] * 5
+                     + ["Pattern start"] * 5))
     runs = st.select_slider(L("Independent runs for each method, target and start", "จำนวนรอบอิสระต่อวิธี เป้าหมาย และจุดเริ่มต้น"),
                             options=[10, 20, 50, 100, 200], value=50, key="guided_runs")
     rows = guided_results(seed, runs)
@@ -1838,9 +1811,9 @@ def part_guided_search(seed):
             for side in ("before", "after")}
     show(fig_guided(cost["before"], cost["after"]))
     st.dataframe(pd.DataFrame([{
-        L("Target", "เป้าหมาย"): row["target"].capitalize(), L("Method", "วิธี"): say(METHOD_LABEL[row["method"]]),
-        L("Uniform start", "เริ่มแบบสุ่ม"): number_text(row["before"]), L("Pattern start", "เริ่มจากโครงสร้าง"): number_text(row["after"]),
-        L("Order types, uniform", "Order type (สุ่ม)"): row["types_before"], L("Order types, pattern", "Order type (โครงสร้าง)"): row["types_after"],
+        L("Target", "เป้าหมาย"): row["target"].capitalize(), L("Method", "วิธี"): METHOD_LABEL[row["method"]],
+        "Uniform start": number_text(row["before"]), "Pattern start": number_text(row["after"]),
+        L("Order types, uniform", "Order type (Uniform)"): row["types_before"], L("Order types, pattern", "Order type (Pattern)"): row["types_after"],
         L("p-value", "ค่า p"): f"{row['p']:.2g}"} for row in rows]), hide_index=True)
     st.caption(L("Median evaluations until the first valid configuration. The runs that produced the "
                  "dataset, from which the patterns were learned, are not counted.",
@@ -1927,10 +1900,10 @@ def main():
     seed = int(st.sidebar.number_input(L("Random seed", "ค่าเริ่มต้นการสุ่ม (Random seed)"), min_value=0, max_value=999_999,
                                        value=SEED, step=1, key="seed"))
 
-    title, language = st.columns([4, 1], vertical_alignment="center")
+    title, language = st.columns([12, 1], vertical_alignment="center")
     title.title(L("Erdős–Szekeres project", "โครงงาน Erdős–Szekeres"))
-    language.button(L("ภาษาไทย", "English"), key="language", on_click=switch_language,
-                    width="stretch")
+    language.button("", icon=":material/translate:", key="language", on_click=switch_language,
+                    help=L("ภาษาไทย", "English"))
     section("watcharapol")
     part_source_code(seed)
     part_collection(seed)
