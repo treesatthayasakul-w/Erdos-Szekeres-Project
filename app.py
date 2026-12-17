@@ -5,8 +5,9 @@ five points forming a convex pentagon, the analysis of the configurations
 found, and a joint conclusion, written up as a report on a web page.
 
 Run:    streamlit run app.py --theme.base light
-Needs:  streamlit, numpy, matplotlib, scikit-learn   (pandas comes with streamlit)
-        thanawat_analysis.R in the same folder (shown in Part II)
+Needs:  streamlit, numpy, matplotlib   (pandas comes with streamlit)
+        thanawat_analysis.R and the folder thanawat (shown in Part II)
+        a Thai font for the figures (packages.txt installs one on Streamlit Cloud)
 
 The figures are drawn for a light page, which is why the command above asks
 for the light theme.
@@ -15,7 +16,7 @@ Contents of this file
   A. Geometry      exact checks, order type, fast evaluation
   B. Search        random search, greedy search, genetic algorithm
   C. Experiments   the datasets and the comparison of the methods
-  D. Analysis      geometric features, clustering, classification (Part II)
+  D. Analysis      the layer patterns in random configurations
   E. Figures
   F. The report    Watcharapol, Thanawat, joint conclusion
 """
@@ -42,9 +43,23 @@ import pandas as pd
 import streamlit as st
 from matplotlib import font_manager
 from matplotlib.ticker import MaxNLocator, PercentFormatter
-from sklearn.cluster import AgglomerativeClustering
-from sklearn.ensemble import RandomForestClassifier
-from sklearn.model_selection import train_test_split
+
+# ===========================================================================
+# LANGUAGE: Thai by default, English with the button at the top of the page
+# ===========================================================================
+
+def english():
+    return st.session_state.get("lang", "th") == "en"
+
+
+def L(en, th):
+    """The text in the language of the page."""
+    return en if english() else th
+
+
+def say(pair):
+    return L(*pair)
+
 
 # ===========================================================================
 # A. GEOMETRY
@@ -688,125 +703,25 @@ def summarise(outcomes):
 
 
 # ===========================================================================
-# D. ANALYSIS (Part II): geometric features, clustering, classification
-#
-# Python version of thanawat_analysis.R, with the same features and methods.
-# Coordinates are centred and divided by the mean pairwise distance, so no
-# feature depends on position, rotation, scale or the order of the points.
+# D. ANALYSIS (Part II): the features Thanawat used, and a check of the layer patterns
 # ===========================================================================
 
-FEATURES = {"hull_size": "Points on the outer layer",
-            "layer2_size": "Points on the second layer",
-            "n_layers": "Number of convex layers",
-            "n_quads": "Convex quadrilaterals",
-            "hull_area": "Area of the convex hull",
-            "dist_sd": "Spread of the distances",
-            "dist_ratio": "Shortest / longest distance",
-            "angle_sd": "Spread of the angles",
-            "angle_min": "Smallest angle",
-            "angle_max": "Largest angle",
-            "inner_to_hull_ratio": "Inner / outer radius"}
+FEATURES = {"hull_size": ("Points on the outer layer", "จำนวนจุดบนเปลือกนูนชั้นนอกสุด"),
+            "layer2_size": ("Points on the second layer", "จำนวนจุดบนเปลือกนูนชั้นที่ 2"),
+            "n_layers": ("Number of convex layers", "จำนวนชั้นเปลือกนูน"),
+            "n_quads": ("Convex quadrilaterals", "จำนวนรูปสี่เหลี่ยมนูน"),
+            "hull_area": ("Area of the convex hull", "พื้นที่เปลือกนูน"),
+            "dist_sd": ("Spread of the distances", "ส่วนเบี่ยงเบนมาตรฐานของระยะห่าง"),
+            "dist_ratio": ("Shortest / longest distance", "ระยะสั้นสุด / ระยะยาวสุด"),
+            "angle_sd": ("Spread of the angles", "ส่วนเบี่ยงเบนมาตรฐานของมุมภายใน"),
+            "angle_min": ("Smallest angle", "มุมภายในที่เล็กที่สุด"),
+            "angle_max": ("Largest angle", "มุมภายในที่ใหญ่ที่สุด"),
+            "inner_to_hull_ratio": ("Inner / outer radius", "รัศมีจุดชั้นใน / ชั้นนอกสุด")}
 LAYER_PATTERNS = ("3-4-1", "4-4")
-N_CLUSTERS = 4
-_OTHERS = np.array([[d for d in range(N_POINTS) if d not in t] for t in _TRI])
-
-
-def n_quads(configs):
-    """Number of convex quadrilaterals among the 70 groups of four points."""
-    P = np.asarray(configs, dtype=np.int64).reshape(-1, N_POINTS, 2)
-    x, y = P[:, :, 0], P[:, :, 1]
-    dx = x[:, None, :] - x[:, :, None]
-    dy = y[:, None, :] - y[:, :, None]
-    left = (dx[:, :, :, None] * dy[:, :, None, :] - dy[:, :, :, None] * dx[:, :, None, :]) > 0
-    a, b, c = (_TRI[:, k][:, None] for k in range(3))
-    s1, s2, s3 = left[:, a, b, _OTHERS], left[:, b, c, _OTHERS], left[:, c, a, _OTHERS]
-    return 70 - ((s1 == s2) & (s2 == s3)).sum(axis=(1, 2))
-
-
-def extract_features(configs):
-    """One row of geometric features per configuration."""
-    P = np.asarray(configs, dtype=float).reshape(-1, N_POINTS, 2)
-    P = P - P.mean(axis=1, keepdims=True)
-    D = np.hypot(P[:, :, None, 0] - P[:, None, :, 0], P[:, :, None, 1] - P[:, None, :, 1])
-    first, second = np.triu_indices(N_POINTS, k=1)
-    distances = D[:, first, second]
-    scale = distances.mean(axis=1, keepdims=True)
-    distances = distances / scale
-    i, j, k = _TRI.T
-    a, b, c = D[:, j, k], D[:, i, k], D[:, i, j]
-    A = np.degrees(np.arccos(np.clip((b ** 2 + c ** 2 - a ** 2) / (2 * b * c), -1, 1)))
-    B = np.degrees(np.arccos(np.clip((a ** 2 + c ** 2 - b ** 2) / (2 * a * c), -1, 1)))
-    angles = np.concatenate([A, B, 180 - A - B], axis=1)
-    radius = np.hypot(P[:, :, 0], P[:, :, 1]) / scale
-    rows = []
-    for n, config in enumerate(np.asarray(configs).reshape(-1, N_POINTS, 2)):
-        layers = convex_layers(as_int_points(config))
-        hull = layers[0]
-        inner = [p for p in range(N_POINTS) if p not in hull]
-        x, y = (P[n, hull] / scale[n]).T
-        rows.append({"hull_size": len(hull),
-                     "layer2_size": len(layers[1]) if len(layers) > 1 else 0,
-                     "n_layers": len(layers),
-                     "hull_area": 0.5 * abs(np.sum(x * np.roll(y, -1) - np.roll(x, -1) * y)),
-                     "inner_to_hull_ratio": radius[n, inner].mean() / radius[n, hull].mean()
-                     if inner else 0.0})
-    table = pd.DataFrame(rows).assign(
-        n_quads=n_quads(configs), dist_sd=distances.std(axis=1, ddof=1),
-        dist_ratio=distances.min(axis=1) / distances.max(axis=1),
-        angle_sd=angles.std(axis=1, ddof=1), angle_min=angles.min(axis=1),
-        angle_max=angles.max(axis=1))
-    return table[list(FEATURES)].astype(float)
-
-
-def cluster_configurations(features):
-    """Ward clustering and PCA of the standardised features.
-
-    Returns (cluster number 1..N_CLUSTERS per row, PCA scores, explained shares).
-    """
-    varying = features.loc[:, features.std() > 0]
-    Z = ((varying - varying.mean()) / varying.std()).to_numpy()
-    raw = AgglomerativeClustering(N_CLUSTERS, linkage="ward").fit_predict(Z)
-    number = {label: n for n, label in enumerate(dict.fromkeys(raw.tolist()), 1)}
-    U, S, Vt = np.linalg.svd(Z, full_matrices=False)
-    sign = np.where(Vt[:, 0] > 0, -1.0, 1.0)     # same orientation as the R analysis
-    sign[1] *= -1.0
-    return (np.array([number[label] for label in raw.tolist()]),
-            U * S * sign, S ** 2 / (S ** 2).sum())
-
-
-def classify_configurations(without, containing):
-    """Random forest: configurations without against those with a convex pentagon."""
-    X = pd.concat([without, containing], ignore_index=True)
-    y = np.array([0] * len(without) + [1] * len(containing))
-    X_train, X_test, y_train, y_test = train_test_split(X, y, test_size=0.2, stratify=y,
-                                                        random_state=42)
-    forest = RandomForestClassifier(500, random_state=42).fit(X_train, y_train)
-    predicted = forest.predict(X_test)
-    table = np.array([[int(((y_test == t) & (predicted == p)).sum()) for p in (0, 1)]
-                      for t in (0, 1)])          # rows: actual, columns: predicted
-    rule = (X["hull_size"] <= 4) & (X["layer2_size"] == 4)
-    return {"confusion": table, "importance": dict(zip(X.columns, forest.feature_importances_)),
-            "rule_correct": int((rule.to_numpy() == (y == 0)).sum()), "n": len(y)}
-
-
-def analyse(configs, random_rows):
-    """Everything shown in Part II, from the two datasets of Part I."""
-    valid = extract_features([row_config(row) for row in configs])
-    containing = extract_features([row_config(row) for row in random_rows
-                                   if row["n_convex_pentagons"] > 0])
-    clusters, scores, shares = cluster_configurations(valid)
-    return {"valid": valid, "containing": containing, "clusters": clusters,
-            "scores": scores, "shares": shares,
-            "layers": np.array([row["layers"] for row in configs]),
-            **classify_configurations(valid, containing)}
 
 
 def pattern_check(n=100_000, seed=SEED):
-    """The layer patterns 3-4-1 and 4-4 in plain random configurations.
-
-    Both groups come from the same generator here, so a difference between
-    them is not a difference between the search and the random dataset.
-    """
+    """The layer patterns 3-4-1 and 4-4 in plain random configurations."""
     rng = np.random.default_rng([seed, 6])
     configs = random_configs(rng, n)
     parts = [evaluate(configs[k:k + 5000]) for k in range(0, n, 5000)]
@@ -817,11 +732,7 @@ def pattern_check(n=100_000, seed=SEED):
     other_layers = np.array([layer_sizes(c) for c in other])
     return {"n": n, "n_valid": len(valid),
             "valid_in_pattern": int(np.isin(valid_layers, LAYER_PATTERNS).sum()),
-            "share_in_pattern": float(np.isin(other_layers, LAYER_PATTERNS).mean()),
-            "quads": {pattern: (float(n_quads(valid[valid_layers == pattern]).mean()),
-                                float(n_quads(other[other_layers == pattern]).mean()))
-                      for pattern in LAYER_PATTERNS
-                      if (valid_layers == pattern).any() and (other_layers == pattern).any()}}
+            "share_in_pattern": float(np.isin(other_layers, LAYER_PATTERNS).mean())}
 
 
 # ===========================================================================
@@ -835,16 +746,36 @@ BLUE, ORANGE, AQUA = "#2a78d6", "#eb6834", "#1baf7a"
 # One fixed colour per method, used in every figure.
 METHOD_ORDER = ["ga", "greedy", "random"]
 METHOD_COLOR = {"ga": BLUE, "greedy": ORANGE, "random": AQUA}
-METHOD_LABEL = {"ga": "Genetic algorithm", "greedy": "Greedy search", "random": "Random search"}
+METHOD_LABEL = {"ga": ("Genetic algorithm", "Genetic Algorithm"),
+                "greedy": ("Greedy search", "การค้นหาแบบละโมบ (Greedy)"),
+                "random": ("Random search", "การค้นหาแบบสุ่ม")}
 
 WIDTH = 7.2  # inches: figures are drawn for the width of the page column
 
 _installed = {font.name for font in font_manager.fontManager.ttflist}
 FONT = next((name for name in ("Segoe UI", "Helvetica Neue", "Arial") if name in _installed),
             "DejaVu Sans")
+THAI_FONTS = ("Leelawadee UI", "Thonburi", "Sukhumvit Set", "Tahoma", "Loma", "Garuda", "Waree")
+
+
+def thai_font():
+    """Name of an installed font with Thai letters, or None."""
+    def installed():
+        names = {font.name for font in font_manager.fontManager.ttflist
+                 if Path(font.fname).exists()}
+        return next((name for name in THAI_FONTS if name in names), None)
+
+    if installed() is None:
+        for path in font_manager.findSystemFonts():
+            if Path(path).stem.split("-")[0] in THAI_FONTS:
+                font_manager.fontManager.addfont(path)
+    return installed()
+
+
+FONT_TH = thai_font()
 
 plt.rcParams.update({
-    "font.family": FONT,
+    "font.family": [FONT, FONT_TH] if FONT_TH else FONT,
     "font.size": 10,
     "figure.facecolor": SURFACE, "axes.facecolor": SURFACE, "savefig.facecolor": SURFACE,
     "text.color": INK, "axes.labelcolor": INK_2, "axes.titlecolor": INK,
@@ -992,8 +923,8 @@ def fig_histogram(counts, title, note):
     ax.set_xlim(-1, last + 1)
     ax.set_title(title, pad=24)
     ax.text(0, 1.025, note, transform=ax.transAxes, color=INK_2, fontsize=9.5, va="bottom")
-    ax.set_xlabel("Number of convex pentagons (out of 56 groups of five points)")
-    ax.set_ylabel("Share of configurations")
+    ax.set_xlabel(L("Number of convex pentagons (out of 56 groups of five points)", "จำนวนรูปห้าเหลี่ยมนูน (จากกลุ่มห้าจุดทั้งหมด 56 กลุ่ม)"))
+    ax.set_ylabel(L("Share of configurations", "สัดส่วนของรูปแบบ"))
     fig.tight_layout()
     return fig
 
@@ -1009,9 +940,9 @@ def fig_trace(result):
     ax.yaxis.set_major_locator(MaxNLocator(integer=True))
     ax.grid(True, axis="y")
     ax.set_axisbelow(True)
-    ax.set_title("Best fitness during the run")
-    ax.set_xlabel("Configurations evaluated")
-    ax.set_ylabel("Best fitness so far")
+    ax.set_title(L("Best fitness during the run", "ค่าความเหมาะสมที่ดีที่สุดระหว่างการค้นหา (ยิ่งต่ำยิ่งดี)"))
+    ax.set_xlabel(L("Configurations evaluated", "จำนวนรูปแบบที่ตรวจ"))
+    ax.set_ylabel(L("Best fitness so far", "ค่าความเหมาะสมที่ดีที่สุด"))
     fig.tight_layout()
     return fig
 
@@ -1024,11 +955,11 @@ def fig_success_curve(outcomes, title):
         found = np.sort([r.evals for r in runs if r.success])
         share = np.arange(1, len(found) + 1) / len(runs)
         median = np.median([r.evals if r.success else np.inf for r in runs])
-        median_text = f"{median:,.0f}" if np.isfinite(median) else f"over {BUDGET:,}"
+        median_text = f"{median:,.0f}" if np.isfinite(median) else L(f"over {BUDGET:,}", f"เกิน {BUDGET:,}")
         ax.step(np.concatenate([found[:1], found, [BUDGET]]),
                 np.concatenate([[0], share, share[-1:]]),
                 where="post", color=METHOD_COLOR[method], linewidth=2,
-                label=f"{METHOD_LABEL[method]} (median {median_text})")
+                label=f"{say(METHOD_LABEL[method])} ({L("median", "มัธยฐาน")} {median_text})")
     ax.set_xscale("log")
     ax.set_xlim(1, BUDGET)
     ax.set_ylim(0, 1.03)
@@ -1036,8 +967,8 @@ def fig_success_curve(outcomes, title):
     ax.grid(True, axis="y")
     ax.set_axisbelow(True)
     ax.set_title(title)
-    ax.set_xlabel("Configurations evaluated (log scale)")
-    ax.set_ylabel("Runs that have found\na valid configuration")
+    ax.set_xlabel(L("Configurations evaluated (log scale)", "จำนวนรูปแบบที่ตรวจ (สเกลลอการิทึม)"))
+    ax.set_ylabel(L("Runs that have found\na valid configuration", "สัดส่วนรอบที่พบ\nรูปแบบที่ผ่านเงื่อนไข"))
     ax.legend(loc="upper left", fontsize=9, handlelength=1.4, labelcolor=INK_2)
     fig.tight_layout()
     return fig
@@ -1058,7 +989,7 @@ def fig_convergence(outcomes, title):
     for method in METHOD_ORDER:
         curves = np.array([best_so_far(r, grid) for r in outcomes[method]])
         ax.plot(grid, np.median(curves, axis=0), color=METHOD_COLOR[method],
-                linewidth=2, label=METHOD_LABEL[method])
+                linewidth=2, label=say(METHOD_LABEL[method]))
     ax.set_xscale("log")
     ax.set_xlim(1, BUDGET)
     ax.set_ylim(bottom=0)
@@ -1066,96 +997,10 @@ def fig_convergence(outcomes, title):
     ax.grid(True, axis="y")
     ax.set_axisbelow(True)
     ax.set_title(title)
-    ax.set_xlabel("Configurations evaluated (log scale)")
-    ax.set_ylabel("Best fitness so far,\nmedian of the runs")
+    ax.set_xlabel(L("Configurations evaluated (log scale)", "จำนวนรูปแบบที่ตรวจ (สเกลลอการิทึม)"))
+    ax.set_ylabel(L("Best fitness so far,\nmedian of the runs", "ค่าความเหมาะสมที่ดีที่สุด\n(มัธยฐานของทุกรอบ)"))
     ax.legend(loc="upper right", fontsize=9, handlelength=1.4, labelcolor=INK_2)
     fig.tight_layout()
-    return fig
-
-
-CLUSTER_COLOR = {1: "#2a78d6", 2: "#eb6834", 3: "#12365f", 4: "#f0b429"}
-PATTERN_MARKER = {"4-4": "s", "3-4-1": "^"}
-
-
-def fig_clusters(analysis):
-    """The configurations on the first two principal components."""
-    fig, ax = plt.subplots(figsize=(WIDTH, 4.2))
-    clusters, layers, scores = analysis["clusters"], analysis["layers"], analysis["scores"]
-    for cluster in range(1, N_CLUSTERS + 1):
-        for pattern in dict.fromkeys(layers[clusters == cluster]):
-            member = (clusters == cluster) & (layers == pattern)
-            ax.scatter(scores[member, 0], scores[member, 1], s=42,
-                       marker=PATTERN_MARKER.get(pattern, "o"), color=CLUSTER_COLOR[cluster],
-                       edgecolor=SURFACE, linewidth=0.8,
-                       label=f"Cluster {cluster}, layers {pattern} ({member.sum()})")
-    ax.grid(True)
-    ax.set_axisbelow(True)
-    ax.set_title("Valid configurations by geometric features")
-    ax.set_xlabel(f"First principal component ({analysis['shares'][0]:.1%} of the variation)")
-    ax.set_ylabel(f"Second principal component ({analysis['shares'][1]:.1%})")
-    ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.16), ncols=2, fontsize=9,
-              labelcolor=INK_2)
-    fig.tight_layout()
-    return fig
-
-
-def fig_importance(importance):
-    names = sorted(importance, key=importance.get)
-    fig, ax = plt.subplots(figsize=(WIDTH, 3.8))
-    ax.barh([FEATURES[name] for name in names], [importance[name] for name in names],
-            height=0.68, color=BLUE)
-    ax.xaxis.set_major_formatter(PercentFormatter(1.0, decimals=0))
-    ax.grid(True, axis="x")
-    ax.set_axisbelow(True)
-    ax.tick_params(axis="y", length=0, labelcolor=INK_2)
-    ax.set_title("Importance of each feature in the random forest")
-    ax.set_xlabel("Share of the total importance")
-    fig.tight_layout()
-    return fig
-
-
-def fig_quads(valid, containing):
-    """Convex quadrilaterals in the two groups."""
-    fig, ax = plt.subplots(figsize=(WIDTH, 3.4))
-    low = int(min(valid.min(), containing.min()))
-    bins = np.arange(low - 0.5, max(valid.max(), containing.max()) + 1.5, 2)
-    for values, colour, label in ((valid, BLUE, "No convex pentagon"),
-                                  (containing, ORANGE, "With convex pentagons")):
-        ax.hist(values, bins=bins, weights=np.full(len(values), 1 / len(values)), color=colour,
-                alpha=0.75, rwidth=0.9, label=label)
-    ax.yaxis.set_major_formatter(PercentFormatter(1.0, decimals=0))
-    ax.grid(True, axis="y")
-    ax.set_axisbelow(True)
-    ax.set_title("Convex quadrilaterals with and without a convex pentagon")
-    ax.set_xlabel("Number of convex quadrilaterals (out of 70 groups of four points)")
-    ax.set_ylabel("Share of the group")
-    ax.legend(loc="upper right", fontsize=9, labelcolor=INK_2)
-    fig.tight_layout()
-    return fig
-
-
-LAYER_COLOR = (BLUE, AQUA, ORANGE)
-
-
-def fig_layers(configs, labels):
-    """Configurations with every convex layer filled in its own colour."""
-    fig, axes = plt.subplots(1, len(configs), squeeze=False,
-                             figsize=(WIDTH, WIDTH / len(configs) + 0.3))
-    for ax, config, label in zip(axes.flat, configs, labels):
-        points = as_int_points(config)
-        xy = np.array(points, dtype=float)
-        for layer, colour in zip(convex_layers(points), LAYER_COLOR):
-            if len(layer) >= 3:
-                outline(ax, xy, layer, colour, 0.15, 1.8)
-            ax.scatter(xy[layer, 0], xy[layer, 1], s=46, color=colour, edgecolor=SURFACE,
-                       linewidth=1.2, zorder=3)
-        middle, half = (xy.max(axis=0) + xy.min(axis=0)) / 2, 0.56 * np.ptp(xy, axis=0).max()
-        ax.set_xlim(middle[0] - half, middle[0] + half)
-        ax.set_ylim(middle[1] - half, middle[1] + half)
-        ax.set_aspect("equal")
-        ax.axis("off")
-        ax.set_title(label, fontsize=9, color=INK_2, fontweight="normal", loc="center")
-    fig.tight_layout(pad=0.5)
     return fig
 
 
@@ -1167,9 +1012,9 @@ def fig_guided(before, after):
             a, b = before[target][method], after[target][method]
             ax.plot([a, b], [row, row], color=AXIS, linewidth=2, zorder=1)
             ax.scatter([a], [row], s=60, color=MUTED, zorder=2,
-                       label="Uniform start" if row == 0 else None)
+                       label=L("Uniform start", "เริ่มแบบสุ่ม") if row == 0 else None)
             ax.scatter([b], [row], s=60, color=BLUE, zorder=2,
-                       label="Pattern start" if row == 0 else None)
+                       label=L("Pattern start", "เริ่มจากโครงสร้าง") if row == 0 else None)
             for value, other, colour in ((a, b, INK_2), (b, a, BLUE)):
                 side = 1 if value > other or (value == other and colour == INK_2) else -1
                 ax.annotate(f"{value:,.0f}", (value, row), xytext=(8 * side, 0),
@@ -1177,16 +1022,16 @@ def fig_guided(before, after):
                             va="center", fontsize=9, color=colour)
         ax.set_xscale("log")
         ax.set_xlim(3, 400_000)
-        ax.set_xticks([10, 100, 1000, 10_000, 100_000], ["10", "100", "1,000", "10,000", "100,000"])
+        ax.set_xticks([10, 1000, 100_000], ["10", "1,000", "100,000"])
         ax.minorticks_off()
-        ax.set_yticks(range(3), [METHOD_LABEL[m] for m in reversed(METHOD_ORDER)]
+        ax.set_yticks(range(3), [say(METHOD_LABEL[m]) for m in reversed(METHOD_ORDER)]
                       if target == "basic" else [""] * 3)
         ax.tick_params(axis="y", length=0, labelcolor=INK_2)
         ax.set_ylim(-0.5, 2.6)
         ax.grid(True, axis="x")
         ax.set_axisbelow(True)
-        ax.set_title({"basic": "Basic target", "robust": "Robust target"}[target])
-        ax.set_xlabel("Median evaluations (log scale)")
+        ax.set_title({"basic": L("Basic target", "เป้าหมาย Basic"), "robust": L("Robust target", "เป้าหมาย Robust")}[target])
+        ax.set_xlabel(L("Median evaluations (log scale)", "มัธยฐานจำนวนที่ตรวจ (สเกลลอการิทึม)"))
     handles, names = axes[0].get_legend_handles_labels()
     fig.tight_layout(rect=(0, 0.08, 1, 1))
     fig.legend(handles, names, loc="lower center", ncols=2, fontsize=9, labelcolor=INK_2)
@@ -1198,24 +1043,37 @@ def fig_guided(before, after):
 # ===========================================================================
 
 SECTIONS = {
-    "watcharapol": ("Watcharapol", "AI-based construction of point configurations",
+    "watcharapol": (("Watcharapol", "Watcharapol"),
+                    ("AI-based construction of point configurations",
+                     "การสร้างรูปแบบการจัดวางจุดด้วย AI"),
                     ("source-code", "valid-configurations", "visualizations", "comparison")),
-    "thanawat": ("Thanawat", "Data science and pattern recognition",
+    "thanawat": (("Thanawat", "Thanawat"),
+                 ("Data science and pattern recognition", "วิทยาการข้อมูลและการรู้จำรูปแบบ"),
                  ("analysis-code", "clustering", "patterns", "interpretation")),
-    "conclusion": ("Conclusion", "Joint analysis by Watcharapol and Thanawat",
+    "conclusion": (("Conclusion", "บทสรุป"),
+                   ("Joint analysis by Watcharapol and Thanawat",
+                    "วิเคราะห์ร่วมกันโดย Watcharapol และ Thanawat"),
                    ("guided-search", "discussion")),
 }
 PARTS = {
-    "source-code": "1. Python source code",
-    "valid-configurations": "2. Collection of valid eight-point configurations",
-    "visualizations": "3. Visualizations of selected configurations",
-    "comparison": "4. Comparison of the search algorithms",
-    "analysis-code": "1. Feature extraction and data analysis code",
-    "clustering": "2. Clustering and pattern recognition results",
-    "patterns": "3. Visualizations of geometric patterns",
-    "interpretation": "4. Interpretation of the observed structures",
-    "guided-search": "1. Search guided by the patterns",
-    "discussion": "2. Discussion",
+    "source-code": ("1. Python source code", "1. โค้ด Python"),
+    "valid-configurations": ("2. Collection of valid eight-point configurations",
+                             "2. ชุดข้อมูลการจัดวางจุด 8 จุดที่ไม่มีห้าเหลี่ยมนูน"),
+    "visualizations": ("3. Visualizations of selected configurations",
+                       "3. ภาพการจัดวางจุดที่เลือก"),
+    "comparison": ("4. Comparison of the search algorithms",
+                   "4. การเปรียบเทียบวิธีค้นหา"),
+    "analysis-code": ("1. Feature extraction and data analysis code",
+                      "1. โค้ดสกัดคุณลักษณะและวิเคราะห์ข้อมูล"),
+    "clustering": ("2. Clustering and pattern recognition results",
+                   "2. ผลการจัดกลุ่มและการจำแนกประเภท"),
+    "patterns": ("3. Visualizations of geometric patterns",
+                 "3. ภาพโครงสร้างทางเรขาคณิต"),
+    "interpretation": ("4. Interpretation of the observed structures",
+                       "4. การตีความโครงสร้างที่พบ"),
+    "guided-search": ("1. Search guided by the patterns",
+                      "1. การค้นหาที่ใช้โครงสร้างช่วยนำทาง"),
+    "discussion": ("2. Overall discussion", "2. อภิปรายผลภาพรวม"),
 }
 
 MENU_STYLE = """<style>
@@ -1234,17 +1092,21 @@ CODE_BOX = ("background: #f6f6f4; color: #0b0b0b; border-radius: 0.5rem; "
             "white-space: pre; font: 0.8rem/1.5 Menlo, Consolas, 'Courier New', monospace;")
 
 CODE_TABS = {
-    "Random generator": ("random_configs",),
-    "Genetic algorithm": ("fitness", "genetic_search"),
-    "Verification": ("orient", "convex_hull", "verify", "evaluate"),
-    "Random and greedy search": ("random_search", "greedy_search"),
-    "Pattern start": ("pattern_configs",),
-    "Datasets": ("order_type", "shape_signature", "build_valid_dataset", "collect_random"),
+    ("Random generator", "สุ่มจุด"): ("random_configs",),
+    ("Genetic algorithm", "Genetic Algorithm"): ("fitness", "genetic_search"),
+    ("Verification", "การตรวจสอบ"): ("orient", "convex_hull", "verify", "evaluate"),
+    ("Random and greedy search", "การค้นหาแบบสุ่มและละโมบ"): ("random_search", "greedy_search"),
+    ("Pattern start", "เริ่มจากโครงสร้าง"): ("pattern_configs",),
+    ("Datasets", "ชุดข้อมูล"): ("order_type", "shape_signature", "build_valid_dataset", "collect_random"),
 }
 
-GROUP_KINDS = ((0, "Convex pentagons: all five points are corners"),
-               (1, "Not convex: one point inside the other four"),
-               (2, "Not convex: two points inside the triangle of the other three"))
+GROUP_KINDS = (
+    (0, ("Convex pentagons: all five points are corners",
+         "ห้าเหลี่ยมนูน: ทั้งห้าจุดเป็นจุดยอดมุม")),
+    (1, ("Not convex: one point inside the other four",
+         "ไม่นูน: มีหนึ่งจุดอยู่ภายในอีกสี่จุด")),
+    (2, ("Not convex: two points inside the triangle of the other three",
+         "ไม่นูน: มีสองจุดอยู่ภายในสามเหลี่ยมของอีกสามจุด")))
 
 cached_survey = st.cache_data(show_spinner=False)(survey_random)
 cached_random_dataset = st.cache_data(show_spinner=False)(collect_random)
@@ -1277,18 +1139,18 @@ def collection(runs, seed):
         n_found = sum(len(items) for found in sources.values() for items in found.values())
         return (n_found,) + build_valid_dataset(sources)
 
-    return remembered(("collection", runs, seed), collect, "Running the genetic algorithm...")
+    return remembered(("collection", runs, seed), collect, L("Running the genetic algorithm...", "กำลังรัน Genetic Algorithm..."))
 
 
 def section(anchor):
     name, topic, _ = SECTIONS[anchor]
     st.divider()
-    st.title(name, anchor=anchor)
-    st.markdown(f"**{topic}**")
+    st.title(say(name), anchor=anchor)
+    st.markdown(f"**{say(topic)}**")
 
 
 def heading(anchor):
-    st.header(PARTS[anchor], anchor=anchor)
+    st.header(say(PARTS[anchor]), anchor=anchor)
 
 
 def show(fig):
@@ -1337,10 +1199,11 @@ def csv_bytes(rows):
 
 def pentagon_label(count):
     if count is None:
-        return "three points in line"
+        return L("three points in line", "มีสามจุดอยู่บนเส้นตรงเดียวกัน")
     if count == 0:
-        return "no convex pentagon"
-    return "1 convex pentagon" if count == 1 else f"{count} convex pentagons"
+        return L("no convex pentagon", "ไม่มีห้าเหลี่ยมนูน")
+    return L("1 convex pentagon" if count == 1 else f"{count} convex pentagons",
+             f"ห้าเหลี่ยมนูน {count} รูป")
 
 
 def first_pentagon(config):
@@ -1354,12 +1217,12 @@ def first_pentagon(config):
 
 def part_source_code(seed):
     heading("source-code")
-    for tab, names in zip(st.tabs(list(CODE_TABS)), CODE_TABS.values()):
+    for tab, names in zip(st.tabs([say(name) for name in CODE_TABS]), CODE_TABS.values()):
         with tab:
             show_code("\n\n".join(without_comments(inspect.getsource(globals()[name]))
                                   for name in names))
     with open(inspect.getsourcefile(part_source_code), encoding="utf-8") as source:
-        st.download_button("Download the whole file (app.py)", without_comments(source.read()),
+        st.download_button(L("Download the whole file (app.py)", "ดาวน์โหลดไฟล์ทั้งหมด (app.py)"), without_comments(source.read()),
                            "app.py", "text/x-python")
 
 
@@ -1372,55 +1235,64 @@ SHORT_COLUMNS = ["config_id", "type_id", "layers", "margin", "robust", "found_by
 
 def part_collection(seed):
     heading("valid-configurations")
-    runs = st.select_slider("Runs of the genetic algorithm for each target",
+    runs = st.select_slider(L("Runs of the genetic algorithm for each target", "จำนวนรอบของ Genetic Algorithm ต่อหนึ่งเป้าหมาย"),
                             options=[100, 200, 500, 1000, 2000], value=500,
                             key="collection_runs")
     n_found, configs, types = collection(runs, seed)
     first, second, third = st.columns(3)
-    first.metric("Valid configurations found", f"{n_found:,}")
-    second.metric("Different order types", len(types))
-    third.metric("Kept in the dataset", len(configs))
-    st.caption(f"Kept: at most {MAX_PER_TYPE} clearly different configurations per order type, "
-               "each checked exactly. Coordinates are in the CSV file.")
+    first.metric(L("Valid configurations found", "รูปแบบที่ผ่านเงื่อนไขที่พบ"), f"{n_found:,}")
+    second.metric(L("Different order types", "จำนวน Order type ที่ต่างกัน"), len(types))
+    third.metric(L("Kept in the dataset", "เก็บไว้ในชุดข้อมูล"), len(configs))
+    st.caption(L(f"Kept: at most {MAX_PER_TYPE} clearly different configurations per order type, "
+                 "each checked exactly. Coordinates are in the CSV file.",
+                 f"เก็บไม่เกิน {MAX_PER_TYPE} รูปแบบที่ต่างกันชัดเจนต่อหนึ่ง Order type "
+                 "ทุกรูปแบบผ่านการตรวจสอบด้วยการคำนวณที่แม่นยำ พิกัดของจุดอยู่ในไฟล์ CSV"))
     st.dataframe(pd.DataFrame(configs)[SHORT_COLUMNS], hide_index=True, height=250)
     left, right = st.columns(2)
-    left.download_button("Download valid_configs.csv", csv_bytes(configs),
+    left.download_button(L("Download valid_configs.csv", "ดาวน์โหลด valid_configs.csv"), csv_bytes(configs),
                          "valid_configs.csv", "text/csv")
-    right.download_button("Download order_types.csv", csv_bytes(types),
+    right.download_button(L("Download order_types.csv", "ดาวน์โหลด order_types.csv"), csv_bytes(types),
                           "order_types.csv", "text/csv")
 
-    st.subheader("Random comparison dataset")
-    n = st.select_slider("Number of random configurations", options=[100, 200, 500, 1000],
+    st.subheader(L("Random comparison dataset", "ชุดข้อมูลสุ่มสำหรับเปรียบเทียบ"))
+    n = st.select_slider(L("Number of random configurations", "จำนวนรูปแบบที่สุ่ม"), options=[100, 200, 500, 1000],
                          value=200, key="random_size")
     rows = cached_random_dataset(n, seed)
     counts = np.array([row["n_convex_pentagons"] for row in rows])
     first, second = st.columns(2)
-    first.metric("With no convex pentagon", f"{int((counts == 0).sum())} of {n}")
-    second.metric("Average number of convex pentagons", f"{counts.mean():.1f}")
-    st.download_button("Download random_configs.csv", csv_bytes(rows),
+    first.metric(L("With no convex pentagon", "ไม่มีห้าเหลี่ยมนูน"), L(f"{int((counts == 0).sum())} of {n}",
+                   f"{int((counts == 0).sum())} จาก {n}"))
+    second.metric(L("Average number of convex pentagons", "จำนวนห้าเหลี่ยมนูนเฉลี่ย"), f"{counts.mean():.1f}")
+    st.download_button(L("Download random_configs.csv", "ดาวน์โหลด random_configs.csv"), csv_bytes(rows),
                        "random_configs.csv", "text/csv")
     survey_size = 200_000
-    with st.spinner("Counting convex pentagons..."):
+    with st.spinner(L("Counting convex pentagons...", "กำลังนับห้าเหลี่ยมนูน...")):
         survey = cached_survey(survey_size, seed)
     show(fig_histogram(survey["counts"],
-                       f"Convex pentagons in {survey_size:,} random configurations",
-                       f"{survey['n_valid']:,} have none: "
-                       f"1 in {survey_size / max(survey['n_valid'], 1):,.0f}"))
+                       L(f"Convex pentagons in {survey_size:,} random configurations",
+                         f"จำนวนห้าเหลี่ยมนูนในรูปแบบสุ่ม {survey_size:,} รูปแบบ"),
+                       L(f"{survey['n_valid']:,} have none: "
+                         f"1 in {survey_size / max(survey['n_valid'], 1):,.0f}",
+                         f"ไม่มีห้าเหลี่ยมนูนเลย {survey['n_valid']:,} รูปแบบ หรือ "
+                         f"1 ใน {survey_size / max(survey['n_valid'], 1):,.0f}")))
 
 
 # --------------------------------------------------------------------------
 # 3. Visualizations of selected configurations
 # --------------------------------------------------------------------------
 
-TARGET_NAME = {"basic": "Basic target", "robust": "Robust target (margin at least 0.02)"}
-DATASETS = {"random": "Random configurations", "valid": "Valid configurations"}
+TARGET_NAME = {"basic": ("Basic target", "เป้าหมาย Basic"),
+               "robust": ("Robust target (margin at least 0.02)",
+                          "เป้าหมาย Robust (ระยะเผื่ออย่างน้อย 0.02)")}
+DATASETS = {"random": ("Random configurations", "รูปแบบสุ่ม"),
+            "valid": ("Valid configurations", "รูปแบบที่ไม่มีห้าเหลี่ยมนูน")}
 
 
 def part_visualizations(seed):
     heading("visualizations")
     _, configs, _ = collection(st.session_state.get("collection_runs", 500), seed)
 
-    st.subheader("One valid configuration of every order type")
+    st.subheader(L("One valid configuration of every order type", "ตัวอย่างรูปแบบที่ไม่มีห้าเหลี่ยมนูนของแต่ละ Order type"))
     firsts = {}
     for row in configs:
         firsts.setdefault(row["type_id"], row)
@@ -1428,7 +1300,7 @@ def part_visualizations(seed):
                      [f"{row['type_id']}  ({row['layers']})" for row in firsts.values()],
                      columns=8))
 
-    st.subheader("Individual configurations")
+    st.subheader(L("Individual configurations", "ดูทีละรูปแบบ"))
     random_rows = cached_random_dataset(st.session_state.get("random_size", 200), seed)
     explore(random_rows, configs, seed)
 
@@ -1438,19 +1310,22 @@ def show_checks(points):
     report = verify(points)
     lines = collinear_triples(points) if report["distinct"] else []
     pentagons = report["n_convex_pentagons"]
-    checks = [("Eight distinct points", "pass" if report["distinct"] else "fail"),
-              ("No three points collinear",
-               "not checked" if not report["distinct"] else
-               "fail" if lines else "pass"),
-              ("No convex pentagon",
-               "not checked" if pentagons is None else
-               f"fail ({pentagons} of 56)" if pentagons else "pass")]
+    passed, failed = L("pass", "ผ่าน"), L("fail", "ไม่ผ่าน")
+    skipped = L("not checked", "ไม่ได้ตรวจ")
+    checks = [(L("Eight distinct points", "จุดทั้งแปดไม่ซ้ำกัน"),
+               passed if report["distinct"] else failed),
+              (L("No three points collinear", "ไม่มีสามจุดใดอยู่บนเส้นตรงเดียวกัน"),
+               skipped if not report["distinct"] else failed if lines else passed),
+              (L("No convex pentagon", "ไม่มีห้าเหลี่ยมนูน"),
+               skipped if pentagons is None else
+               L(f"fail ({pentagons} of 56)", f"ไม่ผ่าน (พบ {pentagons} จาก 56 กลุ่ม)")
+               if pentagons else passed)]
     for label, outcome in checks:
         st.markdown(f"**{label}:** {outcome}")
     if report["valid"]:
-        st.success("Valid configuration")
+        st.success(L("Valid configuration", "ผ่านทุกเงื่อนไข"))
     else:
-        st.error("Not valid")
+        st.error(L("Not valid", "ไม่ผ่านเงื่อนไข"))
     return lines
 
 
@@ -1458,7 +1333,7 @@ def show_all_groups(points):
     groups = list(combinations(range(N_POINTS), 5))
     for inside, label in GROUP_KINDS:
         members = [five for five in groups if len(split_group(points, five)[1]) == inside]
-        st.markdown(f"**{label} ({len(members)})**")
+        st.markdown(f"**{say(label)} ({len(members)})**")
         if members:
             show(fig_group_grid(points, members))
 
@@ -1469,20 +1344,23 @@ def show_ga_from(points, number, seed):
     result = genetic_search(np.random.default_rng([seed, 13, number]), BUDGET,
                             history=history, start=points)
     if not result.success:
-        st.warning(f"No valid configuration was found within {BUDGET:,} evaluations.")
+        st.warning(L(f"No valid configuration was found within {BUDGET:,} evaluations.", f"ไม่พบรูปแบบที่ผ่านเงื่อนไขภายในการตรวจ {BUDGET:,} ครั้ง"))
         return
-    st.success(f"Valid configuration after {result.evals:,} evaluations "
-               f"({len(history) - 1} generations).")
+    st.success(L(f"Valid configuration after {result.evals:,} evaluations "
+                 f"({len(history) - 1} generations).",
+                 f"พบรูปแบบที่ผ่านเงื่อนไขหลังตรวจ {result.evals:,} รูปแบบ "
+                 f"({len(history) - 1} รุ่น)"))
     before, after = st.columns(2)
     with before:
         show(fig_points(points, five=first_pentagon(points), numbered=False, dim=False))
-        st.caption("Start")
+        st.caption(L("Start", "เริ่มต้น"))
     with after:
         show(fig_points(result.config, numbered=False))
-        st.caption("Result")
+        st.caption(L("Result", "ผลลัพธ์"))
     if ga_player is not None:
-        st.markdown("**Best configuration of each generation**")
-        ga_player(data={"key": f"{number}-{seed}-{result.evals}", "frames": ga_frames(history)},
+        st.markdown(L("**Best configuration of each generation**", "**รูปแบบที่ดีที่สุดของแต่ละรุ่น**"))
+        ga_player(data={"key": f"{number}-{seed}-{result.evals}-{L('en', 'th')}",
+                        "frames": ga_frames(history), "text": say(PLAYER_TEXT)},
                   key="ga_player")
     show(fig_trace(result))
 
@@ -1514,6 +1392,13 @@ def flattest_triangle(points, limit=MIN_MARGIN):
     return triple if flatness(triple) < limit else None
 
 
+PLAYER_TEXT = (
+    {"play": "Play", "pause": "Pause", "generation": "Generation", "none": "no convex pentagon",
+     "one": "1 convex pentagon", "many": "{n} convex pentagons",
+     "flat": ", three points almost in a line (dashed)", "valid": ", valid"},
+    {"play": "เล่น", "pause": "หยุด", "generation": "รุ่นที่", "none": "ไม่มีห้าเหลี่ยมนูน",
+     "one": "ห้าเหลี่ยมนูน 1 รูป", "many": "ห้าเหลี่ยมนูน {n} รูป",
+     "flat": " มีสามจุดเกือบอยู่บนเส้นตรงเดียวกัน (เส้นประ)", "valid": " ผ่านเงื่อนไข"})
 PLAYER_CSS = """
 .player { max-width: 440px; margin: 0 auto; }
 .player svg { width: 100%; height: auto; display: block; background: #fcfcfb;
@@ -1541,9 +1426,9 @@ export default function(component) {
     root.dataset.key = data.key;
     if (root.timer) clearInterval(root.timer);
     root.timer = null;
-    const frames = data.frames, last = frames.length - 1;
+    const text = data.text, frames = data.frames, last = frames.length - 1;
     root.innerHTML = `<svg viewBox="-60 -60 1120 1120"><g class="pent"></g><g class="dots"></g></svg>
-        <div class="bar"><button>Play</button>
+        <div class="bar"><button>${text.play}</button>
         <input type="range" min="0" max="${last}" value="0"></div>
         <div class="label"></div>`;
     const ns = 'http://www.w3.org/2000/svg';
@@ -1570,19 +1455,19 @@ export default function(component) {
                 f.flat.map(([x, y]) => x + ',' + (1000 - y)).join(' ')}"/>` : '');
         slider.value = i;
         const n = f.pentagons.length;
-        label.textContent = `Generation ${f.generation}: ` +
-            (n === 0 ? 'no convex pentagon' : n === 1 ? '1 convex pentagon' : `${n} convex pentagons`) +
-            (f.flat.length ? ', three points almost in a line (dashed)' : n === 0 ? ', valid' : '');
+        label.textContent = `${text.generation} ${f.generation}: ` +
+            (n === 0 ? text.none : n === 1 ? text.one : text.many.replace('{n}', n)) +
+            (f.flat.length ? text.flat : n === 0 ? text.valid : '');
     }
     function stop() {
         clearInterval(root.timer);
         root.timer = null;
-        button.textContent = 'Play';
+        button.textContent = text.play;
     }
     button.onclick = () => {
         if (root.timer) { stop(); return; }
         if (at >= last) draw(0);
-        button.textContent = 'Pause';
+        button.textContent = text.pause;
         root.timer = setInterval(() => {
             draw(at + 1);
             if (at >= last) stop();
@@ -1605,15 +1490,16 @@ def show_configuration(row, seed):
         pentagons = convex_subsets(points, 5) if not lines and verify(points)["distinct"] else []
         highlighted = None
         if pentagons:
-            highlighted = st.selectbox(f"Convex pentagon to show ({len(pentagons)})",
+            highlighted = st.selectbox(L(f"Convex pentagon to show ({len(pentagons)})", f"เลือกห้าเหลี่ยมนูนที่จะแสดง ({len(pentagons)} รูป)"),
                                        [None] + pentagons, key=f"five_{row['config_id']}",
-                                       format_func=lambda five: "None" if five is None else
-                                       "Points " + " ".join(str(i + 1) for i in five))
+                                       format_func=lambda five:
+                                       L("None", "ไม่แสดง") if five is None else
+                                       L("Points ", "จุด ") + " ".join(str(i + 1) for i in five))
     with picture:
         show(fig_points(points, five=highlighted, lines=lines))
-    tabs = ["56 groups of five"]
+    tabs = [L("56 groups of five", "กลุ่มห้าจุดทั้ง 56 กลุ่ม")]
     if row["n_convex_pentagons"]:
-        tabs.append("Genetic algorithm from here")
+        tabs.append(L("Genetic algorithm from here", "รัน Genetic Algorithm จากรูปแบบนี้"))
     tabs = st.tabs(tabs)
     with tabs[0]:
         show_all_groups(points)
@@ -1673,18 +1559,18 @@ tile_grid = (st.components.v2.component("config_tiles", css=TILE_CSS, js=TILE_JS
 @fragment
 def explore(random_rows, valid_rows, seed):
     if hasattr(st, "segmented_control"):
-        dataset = st.segmented_control("Dataset", list(DATASETS), format_func=DATASETS.get,
+        dataset = st.segmented_control("Dataset", list(DATASETS), format_func=lambda name: say(DATASETS[name]),
                                        default="random", key="dataset",
                                        label_visibility="collapsed") or "random"
     else:
-        dataset = st.radio("Dataset", list(DATASETS), format_func=DATASETS.get,
+        dataset = st.radio("Dataset", list(DATASETS), format_func=lambda name: say(DATASETS[name]),
                            horizontal=True, label_visibility="collapsed")
     rows = random_rows if dataset == "random" else valid_rows
-    st.caption(f"{len(rows)} configurations, points only. Click one to see it below.")
+    st.caption(L(f"{len(rows)} configurations, points only. Click one to see it below.", f"{len(rows)} รูปแบบ แสดงเฉพาะจุด กดที่รูปเพื่อดูรายละเอียดด้านล่าง"))
     pick_key = f"pick_{dataset}"
     pick = min(st.session_state.get(pick_key, 0), len(rows) - 1)
     if tile_grid is None:
-        pick = st.selectbox("Configuration", range(len(rows)),
+        pick = st.selectbox(L("Configuration", "รูปแบบ"), range(len(rows)),
                             format_func=lambda i: rows[i]["config_id"])
     else:
         data = {"configs": [row_config(row).tolist() for row in rows],
@@ -1702,60 +1588,65 @@ def explore(random_rows, valid_rows, seed):
 # --------------------------------------------------------------------------
 
 def number_text(value):
-    return f"{value:,.0f}" if np.isfinite(value) else f"over {BUDGET:,}"
+    return f"{value:,.0f}" if np.isfinite(value) else L(f"over {BUDGET:,}", f"เกิน {BUDGET:,}")
 
 
 def reading(rows):
     """Plain sentences about one target, written from the numbers."""
     by = {row["method"]: row for row in rows}
     ga, greedy, rand = by["ga"], by["greedy"], by["random"]
-    text = [f"A typical run of the genetic algorithm needed {number_text(ga['median_evals'])} "
-            f"evaluations, greedy search {number_text(greedy['median_evals'])} and random "
-            f"search {number_text(rand['median_evals'])}."]
+    medians = [number_text(row["median_evals"]) for row in (ga, greedy, rand)]
+    text = [L("A typical run of the genetic algorithm needed {} evaluations, greedy search {} "
+              "and random search {}.",
+              "โดยทั่วไป Genetic Algorithm ตรวจ {} รูปแบบจึงพบคำตอบ การค้นหาแบบละโมบ {} "
+              "และการค้นหาแบบสุ่ม {}").format(*medians)]
     if np.isfinite(ga["median_evals"]) and np.isfinite(rand["median_evals"]):
         ratio = rand["median_evals"] / ga["median_evals"]
-        text.append(f"Random search needed about {ratio:.1f} times as many evaluations as "
-                    "the genetic algorithm." if ratio < 10 else
-                    f"Random search needed about {ratio:.0f} times as many evaluations as "
-                    "the genetic algorithm.")
+        ratio = f"{ratio:.1f}" if ratio < 10 else f"{ratio:.0f}"
+        text.append(L(f"Random search needed about {ratio} times as many evaluations as "
+                      "the genetic algorithm.",
+                      f"การค้นหาแบบสุ่มต้องตรวจมากกว่า Genetic Algorithm ราว {ratio} เท่า"))
     p = greedy["p_value_vs_ga"]
     if p >= 0.05:
-        text.append("The genetic algorithm and greedy search are not clearly different: "
-                    f"the gap between them is within the variation from run to run (p = {p:.2f}).")
+        text.append(L("The genetic algorithm and greedy search are not clearly different: "
+                      f"the gap between them is within the variation from run to run (p = {p:.2f}).",
+                      "Genetic Algorithm กับการค้นหาแบบละโมบไม่ต่างกันชัดเจน "
+                      f"ผลต่างอยู่ในช่วงความแปรผันระหว่างรอบ (p = {p:.2f})"))
     else:
-        faster = ("The genetic algorithm" if ga["median_evals"] < greedy["median_evals"]
-                  else "Greedy search")
-        text.append(f"{faster} was the faster of the genetic algorithm and greedy search "
-                    f"in these runs (p = {p:.3f}).")
+        ga_faster = ga["median_evals"] < greedy["median_evals"]
+        text.append(L(f"{'The genetic algorithm' if ga_faster else 'Greedy search'} was the faster "
+                      f"of the genetic algorithm and greedy search in these runs (p = {p:.3f}).",
+                      f"เมื่อเทียบสองวิธีนี้ {'Genetic Algorithm' if ga_faster else 'การค้นหาแบบละโมบ'} "
+                      f"เร็วกว่าในการทดลองนี้ (p = {p:.3f})"))
     return " ".join(text)
 
 
 @fragment
 def part_comparison(seed):
     heading("comparison")
-    runs = st.select_slider("Independent runs for each method and target",
+    runs = st.select_slider(L("Independent runs for each method and target", "จำนวนรอบอิสระต่อวิธีและต่อเป้าหมาย"),
                             options=[10, 20, 50, 100, 200], value=50, key="comparison_runs")
     results = remembered(("comparison", runs, seed),
                          lambda progress: compare_methods(runs, seed, progress=progress),
-                         "Running the three search methods...")
-    for tab, target in zip(st.tabs([TARGET_NAME[t] for t in TARGETS]), TARGETS):
+                         L("Running the three search methods...", "กำลังรันวิธีค้นหาทั้งสาม..."))
+    for tab, target in zip(st.tabs([say(TARGET_NAME[t]) for t in TARGETS]), TARGETS):
         with tab:
             rows = summarise(results[target])
             by = {row["method"]: row for row in rows}
             st.dataframe(pd.DataFrame([{
-                "Method": METHOD_LABEL[method],
-                "Succeeded": f"{by[method]['success_rate']:.0%}",
-                "Median evaluations": number_text(by[method]["median_evals"]),
-                "90% of runs within": number_text(by[method]["p90_evals"]),
-                "Order types found": by[method]["distinct_order_types"],
-                "p-value": "" if by[method]["p_value_vs_ga"] is None
+                L("Method", "วิธี"): say(METHOD_LABEL[method]),
+                L("Succeeded", "สำเร็จ"): f"{by[method]['success_rate']:.0%}",
+                L("Median evaluations", "มัธยฐานจำนวนที่ตรวจ"): number_text(by[method]["median_evals"]),
+                L("90% of runs within", "90% ของรอบพบภายใน"): number_text(by[method]["p90_evals"]),
+                L("Order types found", "Order type ที่พบ"): by[method]["distinct_order_types"],
+                L("p-value", "ค่า p"): "" if by[method]["p_value_vs_ga"] is None
                            else f"{by[method]['p_value_vs_ga']:.2g}",
             } for method in METHOD_ORDER]), hide_index=True)
             st.markdown(reading(rows))
             show(fig_success_curve(results[target],
-                                   "Share of runs with a valid configuration, by evaluations used"))
+                                   L("Share of runs with a valid configuration, by evaluations used", "สัดส่วนรอบที่พบรูปแบบที่ผ่านเงื่อนไข เทียบกับจำนวนที่ตรวจ")))
             show(fig_convergence(results[target],
-                                 "Median best fitness, by evaluations used"))
+                                 L("Median best fitness, by evaluations used", "มัธยฐานของค่าความเหมาะสมที่ดีที่สุด (ยิ่งต่ำยิ่งดี)")))
 
 
 # --------------------------------------------------------------------------
@@ -1763,122 +1654,141 @@ def part_comparison(seed):
 # --------------------------------------------------------------------------
 
 R_SCRIPT = Path(__file__).with_name("thanawat_analysis.R")
-R_TABS = {"Feature extraction": ("is_convex_polygon <-", "feat_A <-"),
-          "Clustering": ("feature_cols <-", "df_model <-"),
-          "Classification": ("df_model <-", "plot_point_config <-"),
-          "Figures": ("plot_point_config <-", None)}
+R_TABS = {("Feature extraction", "การสกัดคุณลักษณะ"): ("is_convex_polygon <-", "feat_A <-"),
+          ("Clustering", "การจัดกลุ่ม"): ("feature_cols <-", "df_model <-"),
+          ("Classification", "การจำแนกประเภท"): ("df_model <-", "plot_point_config <-"),
+          ("Figures", "กราฟและภาพ"): ("plot_point_config <-", None)}
 
 
 def part_analysis_code():
     heading("analysis-code")
     script = R_SCRIPT.read_text(encoding="utf-8")
-    for tab, (start, end) in zip(st.tabs(list(R_TABS)), R_TABS.values()):
+    for tab, (start, end) in zip(st.tabs([say(name) for name in R_TABS]), R_TABS.values()):
         with tab:
             stop = script.index(end) if end else len(script)
             show_code(script[script.index(start):stop].strip())
-    st.download_button("Download the R script (thanawat_analysis.R)", script,
+    st.download_button(L("Download the R script (thanawat_analysis.R)", "ดาวน์โหลดโค้ด R (thanawat_analysis.R)"), script,
                        "thanawat_analysis.R", "text/plain")
-    st.caption("The results below are computed on the datasets above by a Python version of "
-               "this script, included in app.py.")
+    st.caption(L("The results in this section are Thanawat's own, run in R on the datasets of this page "
+                 "at Random seed = 1 (129 valid and 200 random configurations). They do not change "
+                 "with the settings of the page.",
+                 "ผลในส่วนนี้เป็นผลของ Thanawat ที่รันใน R โดยใช้ชุดข้อมูลของเว็บนี้ที่ Random seed = 1 "
+                 "(รูปแบบที่ไม่มีห้าเหลี่ยมนูน 129 รูปแบบ และรูปแบบสุ่ม 200 รูปแบบ) "
+                 "จึงไม่เปลี่ยนตามการตั้งค่าบนเว็บ"))
+    st.dataframe(pd.DataFrame([{L("Name in the code", "ชื่อในโค้ด"): name,
+                                L("Geometric feature", "คุณลักษณะทางเรขาคณิต"): say(text)}
+                               for name, text in FEATURES.items()]), hide_index=True)
 
 
 # --------------------------------------------------------------------------
 # Thanawat 2. Clustering and pattern recognition results
 # --------------------------------------------------------------------------
 
-def current_datasets(seed):
-    _, configs, _ = collection(st.session_state.get("collection_runs", 500), seed)
-    return configs, cached_random_dataset(st.session_state.get("random_size", 200), seed)
+THANAWAT = Path(__file__).with_name("thanawat")
 
 
-def current_analysis(seed):
-    configs, random_rows = current_datasets(seed)
-    key = ("analysis", st.session_state.get("collection_runs", 500), len(random_rows), seed)
-    return configs, remembered(key, lambda progress: analyse(configs, random_rows),
-                               "Analysing the configurations...")
-
-
-def part_clustering(seed):
+def part_clustering():
     heading("clustering")
-    configs, analysis = current_analysis(seed)
-    valid, clusters, layers = analysis["valid"], analysis["clusters"], analysis["layers"]
-    st.subheader("Clusters of valid configurations")
-    st.markdown(f"{len(FEATURES)} features of each of the {len(configs)} valid configurations, "
-                f"grouped into {N_CLUSTERS} clusters with Ward's method.")
-    show(fig_clusters(analysis))
-    shown = ["n_quads", "hull_area", "dist_sd", "angle_sd", "inner_to_hull_ratio"]
-    means = valid[shown].groupby(clusters).mean()
-    st.dataframe(pd.DataFrame([{
-        "Cluster": cluster,
-        "Layers": ", ".join(dict.fromkeys(layers[clusters == cluster])),
-        "Configurations": int((clusters == cluster).sum()),
-        **{FEATURES[name]: f"{means.loc[cluster, name]:.{1 if name in ('n_quads', 'angle_sd') else 2}f}"
-           for name in shown}} for cluster in means.index]), hide_index=True)
+    st.subheader(L("Clustering", "การจัดกลุ่ม (Hierarchical Clustering และ PCA)"))
+    st.markdown(L("Hierarchical clustering (Ward's method, k = 4) of the 129 valid configurations, "
+                  "using 11 features that do not depend on position or scale.",
+                  "นำรูปแบบการจัดวางจุด 8 จุดที่ไม่มีห้าเหลี่ยมนูน 129 รูปแบบ มาสกัดคุณลักษณะทางเรขาคณิต 11 ตัว"
+                  "ที่ไม่แปรเปลี่ยนตามพิกัดและขนาด แล้วจัดกลุ่มแบบลำดับชั้นด้วยวิธี Ward (k = 4)"))
+    st.dataframe(pd.DataFrame({L("Structure", "โครงสร้าง"): ["3-4-1", "4-4"],
+                               "Cluster 1": [0, 34], "Cluster 2": [46, 0],
+                               "Cluster 3": [0, 14], "Cluster 4": [35, 0]}), hide_index=True)
+    st.image(THANAWAT / "pca_clusters.png")
+    st.markdown(L("""
+- **Two main families.** The clusters separate 4-4 (clusters 1 and 3) from 3-4-1 (clusters 2 and 4)
+  with no mixing.
+- **Sub-clusters.** Each family splits in two by the proportions of distances, interior angles and
+  hull area. Cluster 3 lies higher on PC2, and cluster 4 further right on PC1.
+- **PCA.** The first two components explain 67.0% of the variance (PC1 47.9%, PC2 19.1%). PC1 is the
+  main divider between 4-4 and 3-4-1.
+""", """
+- **แยกตระกูลโครงสร้างหลักได้:** 4-4 อยู่ใน Cluster 1 และ 3 ส่วน 3-4-1 อยู่ใน Cluster 2 และ 4
+  โดยไม่มีการปะปนกัน
+- **กลุ่มย่อย:** แต่ละตระกูลแบ่งได้อีก 2 กลุ่มตามสัดส่วนระยะห่าง มุมภายใน และพื้นที่เปลือกนูน
+  Cluster 3 มีค่า PC2 สูงกว่า ส่วน Cluster 4 กระจายไปทางขวาตามค่า PC1
+- **PCA:** องค์ประกอบหลัก 2 แกนแรกอธิบายความแปรปรวนรวมได้ 67.0% (PC1 47.9% และ PC2 19.1%)
+  โดย PC1 เป็นตัวแบ่งหลักระหว่าง 4-4 กับ 3-4-1
+"""))
 
-    st.subheader("Recognition of configurations without a convex pentagon")
-    table = analysis["confusion"]
-    n_test, correct = int(table.sum()), int(np.trace(table))
+    st.subheader(L("Classification", "การจำแนกประเภท (Random Forest)"))
+    st.markdown(L("Random forest with 500 trees, trained on 80% of the configurations and tested on "
+                  "the other 20% (64 configurations).",
+                  "Random Forest 500 ต้น แบ่งชุดฝึกสอนร้อยละ 80 และชุดทดสอบร้อยละ 20 (64 ตัวอย่าง)"))
     first, second, third = st.columns(3)
-    first.metric("Correct on the test set", f"{correct} of {n_test}")
-    second.metric("No pentagon, recognised", f"{table[0, 0]} of {table[0].sum()}")
-    third.metric("With pentagon, recognised", f"{table[1, 1]} of {table[1].sum()}")
-    st.caption("Random forest with 500 trees, trained on 80% of the configurations and tested on "
-               "the other 20%. Thanawat's original run in R: 63 of 64 correct (98.4%).")
-    show(fig_importance(analysis["importance"]))
+    first.metric("Accuracy", "98.44%")
+    second.metric(L("Sensitivity (with pentagon)", "Sensitivity (มีห้าเหลี่ยมนูน)"), "97.44%")
+    third.metric(L("Specificity (no pentagon)", "Specificity (ไม่มีห้าเหลี่ยมนูน)"), "100%")
+    with_pentagon = L("With pentagon", "มีห้าเหลี่ยมนูน")
+    without = L("No pentagon", "ไม่มีห้าเหลี่ยมนูน")
+    st.dataframe(pd.DataFrame({L("Predicted", "ผลทำนาย"): [with_pentagon, without],
+                               L("Actual: ", "ค่าจริง: ") + with_pentagon: [38, 1],
+                               L("Actual: ", "ค่าจริง: ") + without: [0, 25]}), hide_index=True)
+    st.caption("95% CI 0.9160–0.9996, Kappa 0.9674, Balanced Accuracy 98.72%")
+
+    st.subheader(L("Feature importance", "ความสำคัญของคุณลักษณะทางเรขาคณิต"))
+    st.image(THANAWAT / "feature_importance.png")
+    st.markdown(L("""
+The four most important features:
+1. **Convex quadrilaterals** (`n_quads`): directly related to the chance that another point completes
+   a convex pentagon.
+2. **Points on the second layer** (`layer2_size`): configurations without a convex pentagon have 4 there.
+3. **Points on the outer layer** (`hull_size`): 5 or more would already form a convex pentagon, so
+   only 3 or 4 are possible.
+4. **Spread of the interior angles** (`angle_sd`): how evenly the angles of the triangles are spread.
+""", """
+คุณลักษณะที่สำคัญที่สุด 4 อันดับแรก:
+1. **จำนวนรูปสี่เหลี่ยมนูน** (`n_quads`): สัมพันธ์โดยตรงกับโอกาสที่จุดที่เหลือจะกลายเป็นจุดยอดมุมนูนที่ 5
+2. **จำนวนจุดบนเปลือกนูนชั้นที่ 2** (`layer2_size`): รูปแบบที่ไม่มีห้าเหลี่ยมนูนมี 4 จุดในชั้นนี้
+3. **จำนวนจุดบนเปลือกนูนชั้นนอกสุด** (`hull_size`): ถ้ามีตั้งแต่ 5 จุดขึ้นไปจะเกิดห้าเหลี่ยมนูนทันที
+   จึงมีได้เพียง 3 หรือ 4 จุด
+4. **ส่วนเบี่ยงเบนมาตรฐานของมุมภายใน** (`angle_sd`): แสดงความสม่ำเสมอและการกระจายตัวของมุมภายในรูปสามเหลี่ยม
+"""))
 
 
 # --------------------------------------------------------------------------
 # Thanawat 3. Visualizations of geometric patterns
 # --------------------------------------------------------------------------
 
-def part_patterns(seed):
+def part_patterns():
     heading("patterns")
-    configs, analysis = current_analysis(seed)
-    st.subheader("Layer patterns")
-    names = {"4-4": "4-4: quadrilateral inside a quadrilateral",
-             "3-4-1": "3-4-1: triangle, quadrilateral, one point"}
-    examples = {}
-    for row in configs:
-        if row["layers"] in names and row["robust"]:
-            examples.setdefault(row["layers"], row)
-    if examples:
-        show(fig_layers([row_config(row) for row in examples.values()],
-                        [names[pattern] for pattern in examples]))
-        st.caption("Blue: outer layer. Green: second layer. Orange: innermost point.")
-
-    st.subheader("Typical configuration of each cluster")
-    typical = []
-    for cluster in range(1, N_CLUSTERS + 1):
-        member = np.flatnonzero(analysis["clusters"] == cluster)
-        scores = analysis["scores"][member]
-        typical.append(member[np.argmin(((scores - scores.mean(axis=0)) ** 2).sum(axis=1))])
-    show(fig_layers([row_config(configs[i]) for i in typical],
-                    [f"Cluster {n}: {configs[i]['config_id']}" for n, i in enumerate(typical, 1)]))
-
-    st.subheader("Convex quadrilaterals")
-    show(fig_quads(analysis["valid"]["n_quads"], analysis["containing"]["n_quads"]))
+    st.subheader(L("4-4: quadrilateral inside a quadrilateral", "4-4: สี่เหลี่ยมซ้อนสี่เหลี่ยม"))
+    st.image(THANAWAT / "structure_4-4.png")
+    st.markdown(L("The outer layer (solid blue) is P1, P2, P5, P8. The second layer (dashed green) is "
+                  "P3, P4, P6, P7.",
+                  "เปลือกนูนชั้นนอกสุด (เส้นทึบสีฟ้า) คือ P1, P2, P5, P8 และเปลือกนูนชั้นที่ 2 "
+                  "(เส้นประสีเขียว) คือ P3, P4, P6, P7"))
+    st.subheader(L("3-4-1: triangle, quadrilateral, centre point",
+                   "3-4-1: สามเหลี่ยม-สี่เหลี่ยม-จุดศูนย์กลาง"))
+    st.image(THANAWAT / "structure_3-4-1.png")
+    st.markdown(L("The outer layer (solid blue) is P1, P2, P8. The second layer (dashed green) is "
+                  "P3, P5, P6, P7. P4 is the single point inside.",
+                  "เปลือกนูนชั้นนอกสุด (เส้นทึบสีฟ้า) คือ P1, P2, P8 เปลือกนูนชั้นที่ 2 (เส้นประสีเขียว) คือ "
+                  "P3, P5, P6, P7 และชั้นในสุดคือ P4 เพียงจุดเดียว"))
 
 
 # --------------------------------------------------------------------------
 # Thanawat 4. Interpretation of the observed structures
 # --------------------------------------------------------------------------
 
-def part_interpretation(seed):
+def part_interpretation():
     heading("interpretation")
-    _, analysis = current_analysis(seed)
-    layers, valid, containing = analysis["layers"], analysis["valid"], analysis["containing"]
-    counts = {pattern: int((layers == pattern).sum()) for pattern in LAYER_PATTERNS}
-    st.markdown(f"""
-- **Two layer patterns.** {sum(counts.values())} of the {len(layers)} valid configurations are
-  3-4-1 ({counts['3-4-1']}) or 4-4 ({counts['4-4']}). The outer layer never has more than
-  4 points: five points on it would already be a convex pentagon. The second layer has 4 points.
-- **Few convex quadrilaterals.** {valid['n_quads'].mean():.1f} on average, against
-  {containing['n_quads'].mean():.1f} when a convex pentagon is present.
-- **Clusters.** The clusters follow the two layer patterns, which is expected because layer sizes
-  are among the features. Inside each pattern the clusters differ in proportions such as hull area
-  and spread of the angles.
-- **Use in the search.** The two layer patterns can guide the genetic algorithm.
-""")
+    st.markdown(L("""
+The configurations without a convex pentagon share two structures: **4-4** (a quadrilateral inside a
+quadrilateral) and **3-4-1** (a triangle, a quadrilateral and one centre point).
+
+In both, the outer layer has at most 4 points (`hull_size` ≤ 4) and the second layer always has 4
+(`layer2_size` = 4). These properties can be used to improve the genetic algorithm.
+""", """
+รูปแบบการจัดวางจุด 8 จุดที่ไม่มีห้าเหลี่ยมนูนมีโครงสร้างร่วมกัน 2 แบบ คือ **4-4**
+(สี่เหลี่ยมชั้นนอกซ้อนสี่เหลี่ยมชั้นใน) และ **3-4-1** (สามเหลี่ยมชั้นนอก สี่เหลี่ยมชั้นกลาง และจุดศูนย์กลาง 1 จุด)
+
+หลักการสำคัญของทั้งสองโครงสร้างคือ เปลือกนูนชั้นนอกสุดมีไม่เกิน 4 จุด (`hull_size` ≤ 4)
+และเปลือกนูนชั้นที่ 2 มี 4 จุดเสมอ (`layer2_size` = 4) ซึ่งนำไปใช้ปรับปรุง Genetic Algorithm ได้
+"""))
 
 
 # --------------------------------------------------------------------------
@@ -1892,11 +1802,11 @@ def guided_results(seed, runs):
     """(summary rows per target with a uniform start, the same with a pattern start)."""
     uniform = remembered(("comparison", runs, seed),
                          lambda progress: compare_methods(runs, seed, progress=progress),
-                         "Running the three search methods...")
+                         L("Running the three search methods...", "กำลังรันวิธีค้นหาทั้งสาม..."))
     guided = remembered(("guided", runs, seed),
                         lambda progress: compare_methods(runs, seed, progress=progress,
                                                          sampler=pattern_configs, stage=5),
-                        "Running the guided search...")
+                        L("Running the guided search...", "กำลังรันการค้นหาที่ใช้โครงสร้างช่วยนำทาง..."))
     rows = []
     for target in TARGETS:
         before, after = summarise(uniform[target]), summarise(guided[target])
@@ -1912,12 +1822,15 @@ def guided_results(seed, runs):
 
 def part_guided_search(seed):
     heading("guided-search")
-    st.markdown("The first configurations are drawn with the layer patterns 3-4-1 and 4-4 instead of "
-                "uniformly at random. Everything else in the three searches stays the same.")
+    st.markdown(L("The first configurations are drawn with the layer patterns 3-4-1 and 4-4 instead "
+                  "of uniformly at random. Everything else in the three searches stays the same.",
+                  "รูปแบบเริ่มต้นถูกสุ่มให้มีโครงสร้าง 3-4-1 และ 4-4 แทนการสุ่มทั่วไป "
+                  "ส่วนอื่นของวิธีค้นหาทั้งสามเหมือนเดิม"))
     samples = np.random.default_rng([seed, 7])
     show(fig_gallery([*random_configs(samples, 5), *pattern_configs(samples, 5)],
-                     ["Uniform start"] * 5 + ["Pattern start"] * 5))
-    runs = st.select_slider("Independent runs for each method, target and start",
+                     [L("Uniform start", "เริ่มแบบสุ่ม")] * 5
+                     + [L("Pattern start", "เริ่มจากโครงสร้าง")] * 5))
+    runs = st.select_slider(L("Independent runs for each method, target and start", "จำนวนรอบอิสระต่อวิธี เป้าหมาย และจุดเริ่มต้น"),
                             options=[10, 20, 50, 100, 200], value=50, key="guided_runs")
     rows = guided_results(seed, runs)
     cost = {side: {target: {row["method"]: min(row[side], BUDGET) for row in rows
@@ -1925,12 +1838,14 @@ def part_guided_search(seed):
             for side in ("before", "after")}
     show(fig_guided(cost["before"], cost["after"]))
     st.dataframe(pd.DataFrame([{
-        "Target": row["target"].capitalize(), "Method": METHOD_LABEL[row["method"]],
-        "Uniform start": number_text(row["before"]), "Pattern start": number_text(row["after"]),
-        "Order types, uniform": row["types_before"], "Order types, pattern": row["types_after"],
-        "p-value": f"{row['p']:.2g}"} for row in rows]), hide_index=True)
-    st.caption("Median evaluations until the first valid configuration. The runs that produced the "
-               "dataset, from which the patterns were learned, are not counted.")
+        L("Target", "เป้าหมาย"): row["target"].capitalize(), L("Method", "วิธี"): say(METHOD_LABEL[row["method"]]),
+        L("Uniform start", "เริ่มแบบสุ่ม"): number_text(row["before"]), L("Pattern start", "เริ่มจากโครงสร้าง"): number_text(row["after"]),
+        L("Order types, uniform", "Order type (สุ่ม)"): row["types_before"], L("Order types, pattern", "Order type (โครงสร้าง)"): row["types_after"],
+        L("p-value", "ค่า p"): f"{row['p']:.2g}"} for row in rows]), hide_index=True)
+    st.caption(L("Median evaluations until the first valid configuration. The runs that produced the "
+                 "dataset, from which the patterns were learned, are not counted.",
+                 "มัธยฐานจำนวนรูปแบบที่ตรวจจนพบรูปแบบแรกที่ผ่านเงื่อนไข "
+                 "ไม่นับรอบที่ใช้สร้างชุดข้อมูลซึ่งเป็นที่มาของโครงสร้าง"))
     return rows
 
 
@@ -1940,72 +1855,82 @@ def part_guided_search(seed):
 
 def part_discussion(seed, rows):
     heading("discussion")
-    configs, analysis = current_analysis(seed)
-    with st.spinner("Checking the patterns on random configurations..."):
+    _, configs, _ = collection(st.session_state.get("collection_runs", 500), seed)
+    random_rows = cached_random_dataset(st.session_state.get("random_size", 200), seed)
+    labelled = [(row["layers"], True) for row in configs] + [
+        (row["layers"], False) for row in random_rows if row["n_convex_pentagons"]]
+    rule_correct = sum((int(layers[0]) <= 4 and layers[2:3] == "4") == valid
+                       for layers, valid in labelled)
+    with st.spinner(L("Checking the patterns on random configurations...",
+                      "กำลังตรวจโครงสร้างกับรูปแบบสุ่ม...")):
         check = cached_pattern_check(seed=seed)
-    ga = {row["target"]: row for row in rows if row["method"] == "ga"}
-    best = {target: min((row for row in rows if row["target"] == target),
-                        key=lambda row: row["after"]) for target in TARGETS}
-    in_pattern = int(np.isin(analysis["layers"], LAYER_PATTERNS).sum())
+    ga = {row["target"]: [number_text(row[side]) for side in ("before", "after")]
+          for row in rows if row["method"] == "ga"}
+    basic, robust = ga["basic"], ga["robust"]
     share_valid = check["valid_in_pattern"] / (
         check["valid_in_pattern"] + check["share_in_pattern"] * (check["n"] - check["n_valid"]))
-    quads = "; ".join(f"{pattern}: {a:.1f} against {b:.1f}"
-                      for pattern, (a, b) in check["quads"].items())
-    sentence = " ".join(
-        f"On the {target} target the median of the genetic algorithm went from "
-        f"{number_text(row['before'])} to {number_text(row['after'])} evaluations."
-        for target, row in ga.items())
-    st.markdown(f"""
-**Common structure.** {in_pattern} of the {len(configs)} configurations in the dataset, and
-{check['valid_in_pattern']} of the {check['n_valid']} valid ones among {check['n']:,} uniform random
-configurations, have the layers 3-4-1 or 4-4.
+    st.markdown(L(f"""
+**Watcharapol** built the search and collected {len(configs)} configurations without a convex
+pentagon. **Thanawat** analysed the 129 found at Random seed = 1 and showed that all have one of two
+structures: 4-4 (a quadrilateral inside a quadrilateral) or 3-4-1 (triangle, quadrilateral, one point).
 
-**Features that avoid a convex pentagon.** Every valid configuration found has the layer pattern, but the pattern is not enough: about
-{check['share_in_pattern']:.0%} of random configurations have it, and only about {share_valid:.1%} of
-those are valid. Within one pattern, valid configurations have fewer convex quadrilaterals
-({quads}). For 8 points, the number of convex quadrilaterals equals
-14 + (groups of five with one inside point + 2 × convex pentagons) / 2, so a configuration
-without a convex pentagon has at most 42.
+**Together:** starting the genetic algorithm from these two structures cut the typical number of
+configurations checked from {basic[0]} to {basic[1]} on the basic target and from {robust[0]} to
+{robust[1]} on the robust target.
 
-**Strength of the classifier.** The simple rule "outer layer of at most 4 points, second layer of 4" already gets
-{analysis['rule_correct']} of {analysis['n']} configurations right. The high accuracy of the random
-forest therefore mostly reflects the layer pattern.
+**Limits**
+- The structure is needed in everything we found, but it is not enough: only about {share_valid:.1%}
+  of random configurations with it have no convex pentagon.
+- The classifier is accurate mainly because of the structure. Counting the points on the first two
+  layers already gets {rule_correct} of {len(labelled)} configurations right.
 
-**Families.** The clusters recover two families, 3-4-1 and 4-4. The further split into
-{N_CLUSTERS} clusters is one of proportions, and it is much coarser than the
-{len({row['type_id'] for row in configs})} order types.
+**Conjecture:** every 8 points without a convex pentagon (no three collinear) are 4-4 or 3-4-1.
+This is supported by experiments, not proved. Sixteen points without a convex hexagon were not tested.
+""", f"""
+**Watcharapol** สร้างวิธีค้นหาและรวบรวมรูปแบบที่ไม่มีห้าเหลี่ยมนูนได้ {len(configs)} รูปแบบ
+**Thanawat** นำชุดข้อมูลที่ Random seed = 1 (129 รูปแบบ) ไปวิเคราะห์และพบว่าทั้งหมดมีโครงสร้างเพียง 2 แบบ คือ
+4-4 (สี่เหลี่ยมซ้อนสี่เหลี่ยม) หรือ 3-4-1 (สามเหลี่ยม-สี่เหลี่ยม-จุดศูนย์กลาง)
 
-**Effect on the search.** {sentence} The lowest median with a pattern start was
-{number_text(best['basic']['after'])} on the basic target ({METHOD_LABEL[best['basic']['method']].lower()})
-and {number_text(best['robust']['after'])} on the robust target
-({METHOD_LABEL[best['robust']['method']].lower()}).
+**เมื่อรวมกัน:** ให้ Genetic Algorithm เริ่มจากโครงสร้างทั้งสอง จำนวนรูปแบบที่ต้องตรวจโดยทั่วไปเปลี่ยนจาก
+{basic[0]} เป็น {basic[1]} ในเป้าหมาย Basic และจาก {robust[0]} เป็น {robust[1]} ในเป้าหมาย Robust
 
-**Conjecture.** Every set of 8 points in general position without a convex pentagon has the convex
-layers 3-4-1 or 4-4. This is supported by the experiments only. It could be settled by checking
-the complete list of order types of 8 points.
+**ข้อจำกัด**
+- ทุกรูปแบบที่พบมีโครงสร้างนี้ แต่มีโครงสร้างอย่างเดียวยังไม่พอ
+  รูปแบบสุ่มที่มีโครงสร้างนี้ไม่มีห้าเหลี่ยมนูนเพียงราว {share_valid:.1%}
+- ตัวจำแนกแม่นยำเพราะโครงสร้างเป็นหลัก แค่นับจุดบนเปลือกนูนสองชั้นแรกก็ถูก
+  {rule_correct} จาก {len(labelled)} รูปแบบแล้ว
 
-**Sixteen points without a convex hexagon.** Not tested here. The same method applies, but each
-configuration has 8,008 groups of six points to check instead of 56 groups of five, so a faster check
-and a smoother fitness function would be needed.
-""")
+**ข้อคาดเดา:** จุด 8 จุดที่ไม่มีสามจุดใดอยู่บนเส้นตรงเดียวกันและไม่มีห้าเหลี่ยมนูน จะเป็น 4-4 หรือ 3-4-1 เสมอ
+ข้อนี้มีผลการทดลองสนับสนุนแต่ยังไม่ได้พิสูจน์ ส่วนกรณี 16 จุดที่ไม่มีหกเหลี่ยมนูนยังไม่ได้ทดสอบ
+"""))
 
 
 # --------------------------------------------------------------------------
 # Page layout
 # --------------------------------------------------------------------------
 
+def switch_language():
+    st.session_state["lang"] = "th" if english() else "en"
+    st.query_params["lang"] = st.session_state["lang"]
+
+
 def main():
     st.set_page_config(page_title="Erdős–Szekeres project")
+    if "lang" not in st.session_state:
+        st.session_state["lang"] = "en" if st.query_params.get("lang") == "en" else "th"
     bars = "".join(
-        f'<a class="menu-bar menu-person" href="#{person}" target="_self">{name}</a>'
-        + "".join(f'<a class="menu-bar" href="#{part}" target="_self">{PARTS[part]}</a>'
+        f'<a class="menu-bar menu-person" href="#{person}" target="_self">{say(name)}</a>'
+        + "".join(f'<a class="menu-bar" href="#{part}" target="_self">{say(PARTS[part])}</a>'
                   for part in parts)
         for person, (name, _, parts) in SECTIONS.items())
     st.sidebar.markdown(MENU_STYLE + bars, unsafe_allow_html=True)
-    seed = int(st.sidebar.number_input("Random seed", min_value=0, max_value=999_999,
-                                       value=SEED, step=1))
+    seed = int(st.sidebar.number_input(L("Random seed", "ค่าเริ่มต้นการสุ่ม (Random seed)"), min_value=0, max_value=999_999,
+                                       value=SEED, step=1, key="seed"))
 
-    st.title("Erdős–Szekeres project")
+    title, language = st.columns([4, 1], vertical_alignment="center")
+    title.title(L("Erdős–Szekeres project", "โครงงาน Erdős–Szekeres"))
+    language.button(L("ภาษาไทย", "English"), key="language", on_click=switch_language,
+                    width="stretch")
     section("watcharapol")
     part_source_code(seed)
     part_collection(seed)
@@ -2014,9 +1939,9 @@ def main():
 
     section("thanawat")
     part_analysis_code()
-    part_clustering(seed)
-    part_patterns(seed)
-    part_interpretation(seed)
+    part_clustering()
+    part_patterns()
+    part_interpretation()
 
     section("conclusion")
     rows = part_guided_search(seed)
