@@ -1023,11 +1023,10 @@ def fig_guided(before, after):
 
 SECTIONS = {
     "watcharapol": (("Watcharapol", "Watcharapol"),
-                    ("AI-based construction of point configurations",
-                     "การสร้างรูปแบบการจัดวางจุดด้วย AI"),
+                    ("AI-based construction of point configurations",) * 2,
                     ("source-code", "valid-configurations", "visualizations", "comparison")),
     "thanawat": (("Thanawat", "Thanawat"),
-                 ("Data science and pattern recognition", "วิทยาการข้อมูลและการรู้จำรูปแบบ"),
+                 ("Data science and pattern recognition",) * 2,
                  ("analysis-code", "clustering", "patterns", "interpretation")),
     "conclusion": (("Conclusion", "บทสรุป"),
                    ("Joint analysis by Watcharapol and Thanawat",
@@ -1035,21 +1034,14 @@ SECTIONS = {
                    ("guided-search", "discussion")),
 }
 PARTS = {
-    "source-code": ("1. Python source code", "1. โค้ด Python"),
-    "valid-configurations": ("2. Collection of valid eight-point configurations",
-                             "2. ชุดข้อมูลการจัดวางจุด 8 จุดที่ไม่มีห้าเหลี่ยมนูน"),
-    "visualizations": ("3. Visualizations of selected configurations",
-                       "3. ภาพการจัดวางจุดที่เลือก"),
-    "comparison": ("4. Comparison of the search algorithms",
-                   "4. การเปรียบเทียบวิธีค้นหา"),
-    "analysis-code": ("1. Feature extraction and data analysis code",
-                      "1. โค้ดสกัดคุณลักษณะและวิเคราะห์ข้อมูล"),
-    "clustering": ("2. Clustering and pattern recognition results",
-                   "2. ผลการจัดกลุ่มและการจำแนกประเภท"),
-    "patterns": ("3. Visualizations of geometric patterns",
-                 "3. ภาพโครงสร้างทางเรขาคณิต"),
-    "interpretation": ("4. Interpretation of the observed structures",
-                       "4. การตีความโครงสร้างที่พบ"),
+    "source-code": ("1. Python source code",) * 2,
+    "valid-configurations": ("2. Collection of valid eight-point configurations",) * 2,
+    "visualizations": ("3. Visualizations of selected configurations",) * 2,
+    "comparison": ("4. Comparison of the search algorithms",) * 2,
+    "analysis-code": ("1. Feature extraction and data analysis code",) * 2,
+    "clustering": ("2. Clustering and pattern recognition results",) * 2,
+    "patterns": ("3. Visualizations of geometric patterns",) * 2,
+    "interpretation": ("4. Interpretation of the observed structures",) * 2,
     "guided-search": ("1. Search guided by the patterns",
                       "1. การค้นหาที่ใช้โครงสร้างช่วยนำทาง"),
     "discussion": ("2. Overall discussion", "2. อภิปรายผลภาพรวม"),
@@ -1843,13 +1835,13 @@ def part_discussion(seed, rows):
     share_valid = check["valid_in_pattern"] / (
         check["valid_in_pattern"] + check["share_in_pattern"] * (check["n"] - check["n_valid"]))
     st.markdown(L(f"""
-**Watcharapol** built the search and collected {len(configs)} configurations without a convex
-pentagon. **Thanawat** analysed the 129 found at Random seed = 1 and showed that all have one of two
+After building the search method and analysing the dataset it produced (Random seed = 1, 129
+configurations), all configurations without a convex pentagon were found to have one of two
 structures: 4-4 (a quadrilateral inside a quadrilateral) or 3-4-1 (triangle, quadrilateral, one point).
 
-**Together:** starting the genetic algorithm from these two structures cut the typical number of
-configurations checked from {basic[0]} to {basic[1]} on the basic target and from {robust[0]} to
-{robust[1]} on the robust target.
+When the genetic algorithm starts from these two structures, the typical number of configurations
+checked goes from {basic[0]} to {basic[1]} on the basic target and from {robust[0]} to {robust[1]}
+on the robust target.
 
 **Limits**
 - The structure is needed in everything we found, but it is not enough: only about {share_valid:.1%}
@@ -1860,12 +1852,12 @@ configurations checked from {basic[0]} to {basic[1]} on the basic target and fro
 **Conjecture:** every 8 points without a convex pentagon (no three collinear) are 4-4 or 3-4-1.
 This is supported by experiments, not proved. Sixteen points without a convex hexagon were not tested.
 """, f"""
-**Watcharapol** สร้างวิธีค้นหาและรวบรวมรูปแบบที่ไม่มีห้าเหลี่ยมนูนได้ {len(configs)} รูปแบบ
-**Thanawat** นำชุดข้อมูลที่ Random seed = 1 (129 รูปแบบ) ไปวิเคราะห์และพบว่าทั้งหมดมีโครงสร้างเพียง 2 แบบ คือ
-4-4 (สี่เหลี่ยมซ้อนสี่เหลี่ยม) หรือ 3-4-1 (สามเหลี่ยม-สี่เหลี่ยม-จุดศูนย์กลาง)
+หลังจากได้สร้างวิธีค้นหาและนำชุดข้อมูลที่ได้ (Random seed = 1 จำนวน 129 รูปแบบ) ไปวิเคราะห์
+พบว่ารูปแบบที่ไม่มีห้าเหลี่ยมนูนทั้งหมดมีโครงสร้างเพียง 2 แบบ คือ 4-4 (สี่เหลี่ยมซ้อนสี่เหลี่ยม)
+หรือ 3-4-1 (สามเหลี่ยม-สี่เหลี่ยม-จุดศูนย์กลาง)
 
-**เมื่อรวมกัน:** ให้ Genetic Algorithm เริ่มจากโครงสร้างทั้งสอง จำนวนรูปแบบที่ต้องตรวจโดยทั่วไปเปลี่ยนจาก
-{basic[0]} เป็น {basic[1]} ในเป้าหมาย Basic และจาก {robust[0]} เป็น {robust[1]} ในเป้าหมาย Robust
+และเมื่อให้ Genetic Algorithm เริ่มจากโครงสร้างทั้งสอง จำนวนรูปแบบที่ต้องตรวจโดยทั่วไปเปลี่ยนจาก
+{basic[0]} เป็น {basic[1]} ใน Basic target และจาก {robust[0]} เป็น {robust[1]} ใน Robust target
 
 **ข้อจำกัด**
 - ทุกรูปแบบที่พบมีโครงสร้างนี้ แต่มีโครงสร้างอย่างเดียวยังไม่พอ
