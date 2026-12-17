@@ -1,10 +1,12 @@
-"""Erdős–Szekeres mini research project, Part I (Ohm): everything in one file.
+"""Erdős–Szekeres mini research project by Watcharapol (Part I) and Thanawat (Part II).
 
 Search for configurations of 8 points with no three points collinear and no
-five points forming a convex pentagon, written up as a report on a web page.
+five points forming a convex pentagon, the analysis of the configurations
+found, and a joint conclusion, written up as a report on a web page.
 
 Run:    streamlit run app.py --theme.base light
-Needs:  streamlit, numpy, matplotlib   (pandas is installed with streamlit)
+Needs:  streamlit, numpy, matplotlib, scikit-learn   (pandas comes with streamlit)
+        thanawat_analysis.R in the same folder (shown in Part II)
 
 The figures are drawn for a light page, which is why the command above asks
 for the light theme.
@@ -13,8 +15,9 @@ Contents of this file
   A. Geometry      exact checks, order type, fast evaluation
   B. Search        random search, greedy search, genetic algorithm
   C. Experiments   the datasets and the comparison of the methods
-  D. Figures
-  E. The report    a web page with one part per expected output of the brief
+  D. Analysis      geometric features, clustering, classification (Part II)
+  E. Figures
+  F. The report    Watcharapol, Thanawat, joint conclusion
 """
 import ast
 import csv
@@ -28,6 +31,7 @@ from dataclasses import dataclass, field
 from functools import cmp_to_key
 from html import escape
 from itertools import combinations
+from pathlib import Path
 
 import matplotlib
 
@@ -38,6 +42,9 @@ import pandas as pd
 import streamlit as st
 from matplotlib import font_manager
 from matplotlib.ticker import MaxNLocator, PercentFormatter
+from sklearn.cluster import AgglomerativeClustering
+from sklearn.ensemble import RandomForestClassifier
+from sklearn.model_selection import train_test_split
 
 # ===========================================================================
 # A. GEOMETRY
@@ -327,14 +334,44 @@ def _mutate_points(rng, configs, move, sigma):
     return np.clip(configs + step * move[..., None], 0, GRID)
 
 
+def pattern_configs(rng, m, p_341=0.63, ratio_341=(0.27, 0.55), ratio_44=(0.22, 0.46), jitter=0.30):
+    """m random configurations built on the two layer patterns found in Part II.
+
+    3-4-1: a triangle, a quadrilateral inside it, one point inside that.
+    4-4  : a quadrilateral with a quadrilateral inside it.
+    Each layer is drawn as points around a common centre at jittered angles.
+    The share of 3-4-1 and the relative radii come from the valid dataset.
+    """
+    out = np.empty((m, N_POINTS, 2))
+    centre = 500 + rng.uniform(-20, 20, size=(m, 1, 2))
+    R = rng.uniform(380, 470, size=m)
+    for n in range(m):
+        if rng.random() < p_341:
+            sizes, ratios = (3, 4, 1), (1.0, rng.uniform(*ratio_341), None)
+        else:
+            sizes, ratios = (4, 4), (1.0, rng.uniform(*ratio_44))
+        pts = []
+        for k, ratio in zip(sizes, ratios):
+            if k == 1:
+                radii = np.array([rng.uniform(0, 0.5) * ratios[1] * R[n]])
+                angle = rng.uniform(0, 2 * np.pi, size=1)
+            else:
+                angle = rng.uniform(0, 2 * np.pi) + 2 * np.pi * (
+                    np.arange(k) + rng.uniform(-jitter, jitter, size=k)) / k
+                radii = ratio * R[n] * rng.uniform(0.8, 1.0, size=k)
+            pts.append(np.column_stack([radii * np.cos(angle), radii * np.sin(angle)]))
+        out[n] = np.vstack(pts)
+    return np.clip(np.rint(out + centre), 0, GRID).astype(np.int64)
+
+
 # ---------------------------------------------------------------------------
 # Baseline 1: pure random search
 # ---------------------------------------------------------------------------
 
-def random_search(rng, budget, min_margin=MIN_MARGIN, batch=2000):
+def random_search(rng, budget, min_margin=MIN_MARGIN, batch=2000, sampler=random_configs):
     progress, evals = _Progress(), 0
     while evals < budget:
-        configs = random_configs(rng, min(batch, budget - evals))
+        configs = sampler(rng, min(batch, budget - evals))
         hit = _scan(progress, configs, fitness(configs, min_margin), evals)
         if hit >= 0:
             return SearchResult("random", True, evals + hit + 1, configs[hit], progress.trace, progress.snapshots)
@@ -346,7 +383,8 @@ def random_search(rng, budget, min_margin=MIN_MARGIN, batch=2000):
 # Baseline 2: simple greedy search (hill climbing with restarts)
 # ---------------------------------------------------------------------------
 
-def greedy_search(rng, budget, min_margin=MIN_MARGIN, sigma=200.0, patience=100):
+def greedy_search(rng, budget, min_margin=MIN_MARGIN, sigma=200.0, patience=100,
+                  sampler=random_configs):
     """Move one random point; accept the move only if fitness strictly improves.
 
     After `patience` rejected moves in a row the search is considered stuck
@@ -354,7 +392,7 @@ def greedy_search(rng, budget, min_margin=MIN_MARGIN, sigma=200.0, patience=100)
     """
     progress, evals = _Progress(), 0
     while evals < budget:
-        current = random_configs(rng, 1)[0]
+        current = sampler(rng, 1)[0]
         f_current = fitness(current, min_margin)[0]
         evals += 1
         progress.update(evals, f_current, current)
@@ -381,7 +419,7 @@ def greedy_search(rng, budget, min_margin=MIN_MARGIN, sigma=200.0, patience=100)
 
 def genetic_search(rng, budget, min_margin=MIN_MARGIN, pop_size=10, offspring=10,
                    tournament=3, p_cross=0.7, p_mut=0.05, sigma=80.0, p_reset=0.02,
-                   history=None, start=None):
+                   history=None, start=None, sampler=random_configs):
     """Genetic algorithm. One individual = one configuration (8 points).
 
     Each generation produces `offspring` children:
@@ -402,10 +440,11 @@ def genetic_search(rng, budget, min_margin=MIN_MARGIN, pop_size=10, offspring=10
     every generation, starting with the random initial population.
     `start`: optional configuration to start from. The first population is
     then this configuration and copies of it with one point moved.
+    `sampler`: generator of the first population when `start` is not given.
     """
     progress = _Progress()
     if start is None:
-        population = random_configs(rng, pop_size)
+        population = sampler(rng, pop_size)
     else:
         population = np.repeat(np.asarray(start, dtype=np.int64)[None], pop_size, axis=0)
         move = np.zeros((pop_size, N_POINTS), dtype=bool)
@@ -589,8 +628,10 @@ def collect_random(n, seed=SEED):
     return kept
 
 
-def compare_methods(runs, seed=SEED, progress=None):
+def compare_methods(runs, seed=SEED, progress=None, sampler=random_configs, stage=1):
     """`runs` independent runs of every method on every target.
+
+    `sampler` draws the starting configurations; `stage` selects the random seeds.
 
     Returns results[target][method] = list of SearchResult.
     """
@@ -599,8 +640,9 @@ def compare_methods(runs, seed=SEED, progress=None):
     for t, (target, min_margin) in enumerate(TARGETS.items()):
         for m, (method, search) in enumerate(METHODS.items()):
             for run in range(runs):
-                rng = np.random.default_rng([seed, 1, t, m, run])
-                results[target][method].append(search(rng, BUDGET, min_margin=min_margin))
+                rng = np.random.default_rng([seed, stage, t, m, run])
+                results[target][method].append(search(rng, BUDGET, min_margin=min_margin,
+                                                      sampler=sampler))
                 done += 1
                 if progress and done % 5 == 0:
                     progress(done / steps)
@@ -646,7 +688,144 @@ def summarise(outcomes):
 
 
 # ===========================================================================
-# D. FIGURES (matplotlib; every function returns a figure)
+# D. ANALYSIS (Part II): geometric features, clustering, classification
+#
+# Python version of thanawat_analysis.R, with the same features and methods.
+# Coordinates are centred and divided by the mean pairwise distance, so no
+# feature depends on position, rotation, scale or the order of the points.
+# ===========================================================================
+
+FEATURES = {"hull_size": "Points on the outer layer",
+            "layer2_size": "Points on the second layer",
+            "n_layers": "Number of convex layers",
+            "n_quads": "Convex quadrilaterals",
+            "hull_area": "Area of the convex hull",
+            "dist_sd": "Spread of the distances",
+            "dist_ratio": "Shortest / longest distance",
+            "angle_sd": "Spread of the angles",
+            "angle_min": "Smallest angle",
+            "angle_max": "Largest angle",
+            "inner_to_hull_ratio": "Inner / outer radius"}
+LAYER_PATTERNS = ("3-4-1", "4-4")
+N_CLUSTERS = 4
+_OTHERS = np.array([[d for d in range(N_POINTS) if d not in t] for t in _TRI])
+
+
+def n_quads(configs):
+    """Number of convex quadrilaterals among the 70 groups of four points."""
+    P = np.asarray(configs, dtype=np.int64).reshape(-1, N_POINTS, 2)
+    x, y = P[:, :, 0], P[:, :, 1]
+    dx = x[:, None, :] - x[:, :, None]
+    dy = y[:, None, :] - y[:, :, None]
+    left = (dx[:, :, :, None] * dy[:, :, None, :] - dy[:, :, :, None] * dx[:, :, None, :]) > 0
+    a, b, c = (_TRI[:, k][:, None] for k in range(3))
+    s1, s2, s3 = left[:, a, b, _OTHERS], left[:, b, c, _OTHERS], left[:, c, a, _OTHERS]
+    return 70 - ((s1 == s2) & (s2 == s3)).sum(axis=(1, 2))
+
+
+def extract_features(configs):
+    """One row of geometric features per configuration."""
+    P = np.asarray(configs, dtype=float).reshape(-1, N_POINTS, 2)
+    P = P - P.mean(axis=1, keepdims=True)
+    D = np.hypot(P[:, :, None, 0] - P[:, None, :, 0], P[:, :, None, 1] - P[:, None, :, 1])
+    first, second = np.triu_indices(N_POINTS, k=1)
+    distances = D[:, first, second]
+    scale = distances.mean(axis=1, keepdims=True)
+    distances = distances / scale
+    i, j, k = _TRI.T
+    a, b, c = D[:, j, k], D[:, i, k], D[:, i, j]
+    A = np.degrees(np.arccos(np.clip((b ** 2 + c ** 2 - a ** 2) / (2 * b * c), -1, 1)))
+    B = np.degrees(np.arccos(np.clip((a ** 2 + c ** 2 - b ** 2) / (2 * a * c), -1, 1)))
+    angles = np.concatenate([A, B, 180 - A - B], axis=1)
+    radius = np.hypot(P[:, :, 0], P[:, :, 1]) / scale
+    rows = []
+    for n, config in enumerate(np.asarray(configs).reshape(-1, N_POINTS, 2)):
+        layers = convex_layers(as_int_points(config))
+        hull = layers[0]
+        inner = [p for p in range(N_POINTS) if p not in hull]
+        x, y = (P[n, hull] / scale[n]).T
+        rows.append({"hull_size": len(hull),
+                     "layer2_size": len(layers[1]) if len(layers) > 1 else 0,
+                     "n_layers": len(layers),
+                     "hull_area": 0.5 * abs(np.sum(x * np.roll(y, -1) - np.roll(x, -1) * y)),
+                     "inner_to_hull_ratio": radius[n, inner].mean() / radius[n, hull].mean()
+                     if inner else 0.0})
+    table = pd.DataFrame(rows).assign(
+        n_quads=n_quads(configs), dist_sd=distances.std(axis=1, ddof=1),
+        dist_ratio=distances.min(axis=1) / distances.max(axis=1),
+        angle_sd=angles.std(axis=1, ddof=1), angle_min=angles.min(axis=1),
+        angle_max=angles.max(axis=1))
+    return table[list(FEATURES)].astype(float)
+
+
+def cluster_configurations(features):
+    """Ward clustering and PCA of the standardised features.
+
+    Returns (cluster number 1..N_CLUSTERS per row, PCA scores, explained shares).
+    """
+    varying = features.loc[:, features.std() > 0]
+    Z = ((varying - varying.mean()) / varying.std()).to_numpy()
+    raw = AgglomerativeClustering(N_CLUSTERS, linkage="ward").fit_predict(Z)
+    number = {label: n for n, label in enumerate(dict.fromkeys(raw.tolist()), 1)}
+    U, S, Vt = np.linalg.svd(Z, full_matrices=False)
+    sign = np.where(Vt[:, 0] > 0, -1.0, 1.0)     # same orientation as the R analysis
+    sign[1] *= -1.0
+    return (np.array([number[label] for label in raw.tolist()]),
+            U * S * sign, S ** 2 / (S ** 2).sum())
+
+
+def classify_configurations(without, containing):
+    """Random forest: configurations without against those with a convex pentagon."""
+    X = pd.concat([without, containing], ignore_index=True)
+    y = np.array([0] * len(without) + [1] * len(containing))
+    X_train, X_test, y_train, y_test = train_test_split(X, y, test_size=0.2, stratify=y,
+                                                        random_state=42)
+    forest = RandomForestClassifier(500, random_state=42).fit(X_train, y_train)
+    predicted = forest.predict(X_test)
+    table = np.array([[int(((y_test == t) & (predicted == p)).sum()) for p in (0, 1)]
+                      for t in (0, 1)])          # rows: actual, columns: predicted
+    rule = (X["hull_size"] <= 4) & (X["layer2_size"] == 4)
+    return {"confusion": table, "importance": dict(zip(X.columns, forest.feature_importances_)),
+            "rule_correct": int((rule.to_numpy() == (y == 0)).sum()), "n": len(y)}
+
+
+def analyse(configs, random_rows):
+    """Everything shown in Part II, from the two datasets of Part I."""
+    valid = extract_features([row_config(row) for row in configs])
+    containing = extract_features([row_config(row) for row in random_rows
+                                   if row["n_convex_pentagons"] > 0])
+    clusters, scores, shares = cluster_configurations(valid)
+    return {"valid": valid, "containing": containing, "clusters": clusters,
+            "scores": scores, "shares": shares,
+            "layers": np.array([row["layers"] for row in configs]),
+            **classify_configurations(valid, containing)}
+
+
+def pattern_check(n=100_000, seed=SEED):
+    """The layer patterns 3-4-1 and 4-4 in plain random configurations.
+
+    Both groups come from the same generator here, so a difference between
+    them is not a difference between the search and the random dataset.
+    """
+    rng = np.random.default_rng([seed, 6])
+    configs = random_configs(rng, n)
+    parts = [evaluate(configs[k:k + 5000]) for k in range(0, n, 5000)]
+    pentagons, margin = (np.concatenate(column) for column in zip(*parts))
+    valid = configs[(pentagons == 0) & (margin > 0)]
+    other = configs[(pentagons > 0) & (margin > 0)][:10_000]
+    valid_layers = np.array([layer_sizes(c) for c in valid])
+    other_layers = np.array([layer_sizes(c) for c in other])
+    return {"n": n, "n_valid": len(valid),
+            "valid_in_pattern": int(np.isin(valid_layers, LAYER_PATTERNS).sum()),
+            "share_in_pattern": float(np.isin(other_layers, LAYER_PATTERNS).mean()),
+            "quads": {pattern: (float(n_quads(valid[valid_layers == pattern]).mean()),
+                                float(n_quads(other[other_layers == pattern]).mean()))
+                      for pattern in LAYER_PATTERNS
+                      if (valid_layers == pattern).any() and (other_layers == pattern).any()}}
+
+
+# ===========================================================================
+# E. FIGURES (matplotlib; every function returns a figure)
 # ===========================================================================
 
 SURFACE, INK, INK_2, MUTED = "#fcfcfb", "#0b0b0b", "#52514e", "#898781"
@@ -894,15 +1073,149 @@ def fig_convergence(outcomes, title):
     return fig
 
 
+CLUSTER_COLOR = {1: "#2a78d6", 2: "#eb6834", 3: "#12365f", 4: "#f0b429"}
+PATTERN_MARKER = {"4-4": "s", "3-4-1": "^"}
+
+
+def fig_clusters(analysis):
+    """The configurations on the first two principal components."""
+    fig, ax = plt.subplots(figsize=(WIDTH, 4.2))
+    clusters, layers, scores = analysis["clusters"], analysis["layers"], analysis["scores"]
+    for cluster in range(1, N_CLUSTERS + 1):
+        for pattern in dict.fromkeys(layers[clusters == cluster]):
+            member = (clusters == cluster) & (layers == pattern)
+            ax.scatter(scores[member, 0], scores[member, 1], s=42,
+                       marker=PATTERN_MARKER.get(pattern, "o"), color=CLUSTER_COLOR[cluster],
+                       edgecolor=SURFACE, linewidth=0.8,
+                       label=f"Cluster {cluster}, layers {pattern} ({member.sum()})")
+    ax.grid(True)
+    ax.set_axisbelow(True)
+    ax.set_title("Valid configurations by geometric features")
+    ax.set_xlabel(f"First principal component ({analysis['shares'][0]:.1%} of the variation)")
+    ax.set_ylabel(f"Second principal component ({analysis['shares'][1]:.1%})")
+    ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.16), ncols=2, fontsize=9,
+              labelcolor=INK_2)
+    fig.tight_layout()
+    return fig
+
+
+def fig_importance(importance):
+    names = sorted(importance, key=importance.get)
+    fig, ax = plt.subplots(figsize=(WIDTH, 3.8))
+    ax.barh([FEATURES[name] for name in names], [importance[name] for name in names],
+            height=0.68, color=BLUE)
+    ax.xaxis.set_major_formatter(PercentFormatter(1.0, decimals=0))
+    ax.grid(True, axis="x")
+    ax.set_axisbelow(True)
+    ax.tick_params(axis="y", length=0, labelcolor=INK_2)
+    ax.set_title("Importance of each feature in the random forest")
+    ax.set_xlabel("Share of the total importance")
+    fig.tight_layout()
+    return fig
+
+
+def fig_quads(valid, containing):
+    """Convex quadrilaterals in the two groups."""
+    fig, ax = plt.subplots(figsize=(WIDTH, 3.4))
+    low = int(min(valid.min(), containing.min()))
+    bins = np.arange(low - 0.5, max(valid.max(), containing.max()) + 1.5, 2)
+    for values, colour, label in ((valid, BLUE, "No convex pentagon"),
+                                  (containing, ORANGE, "With convex pentagons")):
+        ax.hist(values, bins=bins, weights=np.full(len(values), 1 / len(values)), color=colour,
+                alpha=0.75, rwidth=0.9, label=label)
+    ax.yaxis.set_major_formatter(PercentFormatter(1.0, decimals=0))
+    ax.grid(True, axis="y")
+    ax.set_axisbelow(True)
+    ax.set_title("Convex quadrilaterals with and without a convex pentagon")
+    ax.set_xlabel("Number of convex quadrilaterals (out of 70 groups of four points)")
+    ax.set_ylabel("Share of the group")
+    ax.legend(loc="upper right", fontsize=9, labelcolor=INK_2)
+    fig.tight_layout()
+    return fig
+
+
+LAYER_COLOR = (BLUE, AQUA, ORANGE)
+
+
+def fig_layers(configs, labels):
+    """Configurations with every convex layer filled in its own colour."""
+    fig, axes = plt.subplots(1, len(configs), squeeze=False,
+                             figsize=(WIDTH, WIDTH / len(configs) + 0.3))
+    for ax, config, label in zip(axes.flat, configs, labels):
+        points = as_int_points(config)
+        xy = np.array(points, dtype=float)
+        for layer, colour in zip(convex_layers(points), LAYER_COLOR):
+            if len(layer) >= 3:
+                outline(ax, xy, layer, colour, 0.15, 1.8)
+            ax.scatter(xy[layer, 0], xy[layer, 1], s=46, color=colour, edgecolor=SURFACE,
+                       linewidth=1.2, zorder=3)
+        middle, half = (xy.max(axis=0) + xy.min(axis=0)) / 2, 0.56 * np.ptp(xy, axis=0).max()
+        ax.set_xlim(middle[0] - half, middle[0] + half)
+        ax.set_ylim(middle[1] - half, middle[1] + half)
+        ax.set_aspect("equal")
+        ax.axis("off")
+        ax.set_title(label, fontsize=9, color=INK_2, fontweight="normal", loc="center")
+    fig.tight_layout(pad=0.5)
+    return fig
+
+
+def fig_guided(before, after):
+    """Median evaluations per method, uniform start against pattern start."""
+    fig, axes = plt.subplots(1, 2, figsize=(WIDTH, 3.5))
+    for ax, target in zip(axes, TARGETS):
+        for row, method in enumerate(reversed(METHOD_ORDER)):
+            a, b = before[target][method], after[target][method]
+            ax.plot([a, b], [row, row], color=AXIS, linewidth=2, zorder=1)
+            ax.scatter([a], [row], s=60, color=MUTED, zorder=2,
+                       label="Uniform start" if row == 0 else None)
+            ax.scatter([b], [row], s=60, color=BLUE, zorder=2,
+                       label="Pattern start" if row == 0 else None)
+            for value, other, colour in ((a, b, INK_2), (b, a, BLUE)):
+                side = 1 if value > other or (value == other and colour == INK_2) else -1
+                ax.annotate(f"{value:,.0f}", (value, row), xytext=(8 * side, 0),
+                            textcoords="offset points", ha="left" if side > 0 else "right",
+                            va="center", fontsize=9, color=colour)
+        ax.set_xscale("log")
+        ax.set_xlim(3, 400_000)
+        ax.set_xticks([10, 100, 1000, 10_000, 100_000], ["10", "100", "1,000", "10,000", "100,000"])
+        ax.minorticks_off()
+        ax.set_yticks(range(3), [METHOD_LABEL[m] for m in reversed(METHOD_ORDER)]
+                      if target == "basic" else [""] * 3)
+        ax.tick_params(axis="y", length=0, labelcolor=INK_2)
+        ax.set_ylim(-0.5, 2.6)
+        ax.grid(True, axis="x")
+        ax.set_axisbelow(True)
+        ax.set_title({"basic": "Basic target", "robust": "Robust target"}[target])
+        ax.set_xlabel("Median evaluations (log scale)")
+    handles, names = axes[0].get_legend_handles_labels()
+    fig.tight_layout(rect=(0, 0.08, 1, 1))
+    fig.legend(handles, names, loc="lower center", ncols=2, fontsize=9, labelcolor=INK_2)
+    return fig
+
+
 # ===========================================================================
-# E. THE REPORT: a web page with one part per expected output of the brief
+# F. THE REPORT: one section per author and a joint conclusion
 # ===========================================================================
 
+SECTIONS = {
+    "watcharapol": ("Watcharapol", "AI-based construction of point configurations",
+                    ("source-code", "valid-configurations", "visualizations", "comparison")),
+    "thanawat": ("Thanawat", "Data science and pattern recognition",
+                 ("analysis-code", "clustering", "patterns", "interpretation")),
+    "conclusion": ("Conclusion", "Joint analysis by Watcharapol and Thanawat",
+                   ("guided-search", "discussion")),
+}
 PARTS = {
     "source-code": "1. Python source code",
     "valid-configurations": "2. Collection of valid eight-point configurations",
     "visualizations": "3. Visualizations of selected configurations",
     "comparison": "4. Comparison of the search algorithms",
+    "analysis-code": "1. Feature extraction and data analysis code",
+    "clustering": "2. Clustering and pattern recognition results",
+    "patterns": "3. Visualizations of geometric patterns",
+    "interpretation": "4. Interpretation of the observed structures",
+    "guided-search": "1. Search guided by the patterns",
+    "discussion": "2. Discussion",
 }
 
 MENU_STYLE = """<style>
@@ -912,6 +1225,7 @@ a.menu-bar {
     color: #31333f !important; text-decoration: none !important;
     font-size: 0.875rem; line-height: 1.4;
 }
+a.menu-person { font-weight: 600; background: #e6effa; border-color: #e6effa; margin-top: 1rem; }
 a.menu-bar:hover { border-color: #2a78d6; color: #2a78d6 !important; }
 </style>"""
 
@@ -924,6 +1238,7 @@ CODE_TABS = {
     "Genetic algorithm": ("fitness", "genetic_search"),
     "Verification": ("orient", "convex_hull", "verify", "evaluate"),
     "Random and greedy search": ("random_search", "greedy_search"),
+    "Pattern start": ("pattern_configs",),
     "Datasets": ("order_type", "shape_signature", "build_valid_dataset", "collect_random"),
 }
 
@@ -965,8 +1280,14 @@ def collection(runs, seed):
     return remembered(("collection", runs, seed), collect, "Running the genetic algorithm...")
 
 
-def heading(anchor):
+def section(anchor):
+    name, topic, _ = SECTIONS[anchor]
     st.divider()
+    st.title(name, anchor=anchor)
+    st.markdown(f"**{topic}**")
+
+
+def heading(anchor):
     st.header(PARTS[anchor], anchor=anchor)
 
 
@@ -1413,7 +1734,7 @@ def reading(rows):
 def part_comparison(seed):
     heading("comparison")
     runs = st.select_slider("Independent runs for each method and target",
-                            options=[10, 20, 50, 100, 200], value=50)
+                            options=[10, 20, 50, 100, 200], value=50, key="comparison_runs")
     results = remembered(("comparison", runs, seed),
                          lambda progress: compare_methods(runs, seed, progress=progress),
                          "Running the three search methods...")
@@ -1438,22 +1759,268 @@ def part_comparison(seed):
 
 
 # --------------------------------------------------------------------------
+# Thanawat 1. Feature extraction and data analysis code
+# --------------------------------------------------------------------------
+
+R_SCRIPT = Path(__file__).with_name("thanawat_analysis.R")
+R_TABS = {"Feature extraction": ("is_convex_polygon <-", "feat_A <-"),
+          "Clustering": ("feature_cols <-", "df_model <-"),
+          "Classification": ("df_model <-", "plot_point_config <-"),
+          "Figures": ("plot_point_config <-", None)}
+
+
+def part_analysis_code():
+    heading("analysis-code")
+    script = R_SCRIPT.read_text(encoding="utf-8")
+    for tab, (start, end) in zip(st.tabs(list(R_TABS)), R_TABS.values()):
+        with tab:
+            stop = script.index(end) if end else len(script)
+            show_code(script[script.index(start):stop].strip())
+    st.download_button("Download the R script (thanawat_analysis.R)", script,
+                       "thanawat_analysis.R", "text/plain")
+    st.caption("The results below are computed on the datasets above by a Python version of "
+               "this script, included in app.py.")
+
+
+# --------------------------------------------------------------------------
+# Thanawat 2. Clustering and pattern recognition results
+# --------------------------------------------------------------------------
+
+def current_datasets(seed):
+    _, configs, _ = collection(st.session_state.get("collection_runs", 500), seed)
+    return configs, cached_random_dataset(st.session_state.get("random_size", 200), seed)
+
+
+def current_analysis(seed):
+    configs, random_rows = current_datasets(seed)
+    key = ("analysis", st.session_state.get("collection_runs", 500), len(random_rows), seed)
+    return configs, remembered(key, lambda progress: analyse(configs, random_rows),
+                               "Analysing the configurations...")
+
+
+def part_clustering(seed):
+    heading("clustering")
+    configs, analysis = current_analysis(seed)
+    valid, clusters, layers = analysis["valid"], analysis["clusters"], analysis["layers"]
+    st.subheader("Clusters of valid configurations")
+    st.markdown(f"{len(FEATURES)} features of each of the {len(configs)} valid configurations, "
+                f"grouped into {N_CLUSTERS} clusters with Ward's method.")
+    show(fig_clusters(analysis))
+    shown = ["n_quads", "hull_area", "dist_sd", "angle_sd", "inner_to_hull_ratio"]
+    means = valid[shown].groupby(clusters).mean()
+    st.dataframe(pd.DataFrame([{
+        "Cluster": cluster,
+        "Layers": ", ".join(dict.fromkeys(layers[clusters == cluster])),
+        "Configurations": int((clusters == cluster).sum()),
+        **{FEATURES[name]: f"{means.loc[cluster, name]:.{1 if name in ('n_quads', 'angle_sd') else 2}f}"
+           for name in shown}} for cluster in means.index]), hide_index=True)
+
+    st.subheader("Recognition of configurations without a convex pentagon")
+    table = analysis["confusion"]
+    n_test, correct = int(table.sum()), int(np.trace(table))
+    first, second, third = st.columns(3)
+    first.metric("Correct on the test set", f"{correct} of {n_test}")
+    second.metric("No pentagon, recognised", f"{table[0, 0]} of {table[0].sum()}")
+    third.metric("With pentagon, recognised", f"{table[1, 1]} of {table[1].sum()}")
+    st.caption("Random forest with 500 trees, trained on 80% of the configurations and tested on "
+               "the other 20%. Thanawat's original run in R: 63 of 64 correct (98.4%).")
+    show(fig_importance(analysis["importance"]))
+
+
+# --------------------------------------------------------------------------
+# Thanawat 3. Visualizations of geometric patterns
+# --------------------------------------------------------------------------
+
+def part_patterns(seed):
+    heading("patterns")
+    configs, analysis = current_analysis(seed)
+    st.subheader("Layer patterns")
+    names = {"4-4": "4-4: quadrilateral inside a quadrilateral",
+             "3-4-1": "3-4-1: triangle, quadrilateral, one point"}
+    examples = {}
+    for row in configs:
+        if row["layers"] in names and row["robust"]:
+            examples.setdefault(row["layers"], row)
+    if examples:
+        show(fig_layers([row_config(row) for row in examples.values()],
+                        [names[pattern] for pattern in examples]))
+        st.caption("Blue: outer layer. Green: second layer. Orange: innermost point.")
+
+    st.subheader("Typical configuration of each cluster")
+    typical = []
+    for cluster in range(1, N_CLUSTERS + 1):
+        member = np.flatnonzero(analysis["clusters"] == cluster)
+        scores = analysis["scores"][member]
+        typical.append(member[np.argmin(((scores - scores.mean(axis=0)) ** 2).sum(axis=1))])
+    show(fig_layers([row_config(configs[i]) for i in typical],
+                    [f"Cluster {n}: {configs[i]['config_id']}" for n, i in enumerate(typical, 1)]))
+
+    st.subheader("Convex quadrilaterals")
+    show(fig_quads(analysis["valid"]["n_quads"], analysis["containing"]["n_quads"]))
+
+
+# --------------------------------------------------------------------------
+# Thanawat 4. Interpretation of the observed structures
+# --------------------------------------------------------------------------
+
+def part_interpretation(seed):
+    heading("interpretation")
+    _, analysis = current_analysis(seed)
+    layers, valid, containing = analysis["layers"], analysis["valid"], analysis["containing"]
+    counts = {pattern: int((layers == pattern).sum()) for pattern in LAYER_PATTERNS}
+    st.markdown(f"""
+- **Two layer patterns.** {sum(counts.values())} of the {len(layers)} valid configurations are
+  3-4-1 ({counts['3-4-1']}) or 4-4 ({counts['4-4']}). The outer layer never has more than
+  4 points: five points on it would already be a convex pentagon. The second layer has 4 points.
+- **Few convex quadrilaterals.** {valid['n_quads'].mean():.1f} on average, against
+  {containing['n_quads'].mean():.1f} when a convex pentagon is present.
+- **Clusters.** The clusters follow the two layer patterns, which is expected because layer sizes
+  are among the features. Inside each pattern the clusters differ in proportions such as hull area
+  and spread of the angles.
+- **Use in the search.** The two layer patterns can guide the genetic algorithm.
+""")
+
+
+# --------------------------------------------------------------------------
+# Conclusion 1. Search guided by the patterns
+# --------------------------------------------------------------------------
+
+cached_pattern_check = st.cache_data(show_spinner=False)(pattern_check)
+
+
+def guided_results(seed, runs):
+    """(summary rows per target with a uniform start, the same with a pattern start)."""
+    uniform = remembered(("comparison", runs, seed),
+                         lambda progress: compare_methods(runs, seed, progress=progress),
+                         "Running the three search methods...")
+    guided = remembered(("guided", runs, seed),
+                        lambda progress: compare_methods(runs, seed, progress=progress,
+                                                         sampler=pattern_configs, stage=5),
+                        "Running the guided search...")
+    rows = []
+    for target in TARGETS:
+        before, after = summarise(uniform[target]), summarise(guided[target])
+        for method in METHOD_ORDER:
+            a, b = (next(row for row in side if row["method"] == method) for side in (before, after))
+            cost = [[r.evals if r.success else BUDGET for r in side[target][method]]
+                    for side in (uniform, guided)]
+            rows.append({"target": target, "method": method, "before": a["median_evals"],
+                         "after": b["median_evals"], "types_before": a["distinct_order_types"],
+                         "types_after": b["distinct_order_types"], "p": mann_whitney_p(*cost)})
+    return rows
+
+
+def part_guided_search(seed):
+    heading("guided-search")
+    st.markdown("The first configurations are drawn with the layer patterns 3-4-1 and 4-4 instead of "
+                "uniformly at random. Everything else in the three searches stays the same.")
+    samples = np.random.default_rng([seed, 7])
+    show(fig_gallery([*random_configs(samples, 5), *pattern_configs(samples, 5)],
+                     ["Uniform start"] * 5 + ["Pattern start"] * 5))
+    runs = st.select_slider("Independent runs for each method, target and start",
+                            options=[10, 20, 50, 100, 200], value=50, key="guided_runs")
+    rows = guided_results(seed, runs)
+    cost = {side: {target: {row["method"]: min(row[side], BUDGET) for row in rows
+                            if row["target"] == target} for target in TARGETS}
+            for side in ("before", "after")}
+    show(fig_guided(cost["before"], cost["after"]))
+    st.dataframe(pd.DataFrame([{
+        "Target": row["target"].capitalize(), "Method": METHOD_LABEL[row["method"]],
+        "Uniform start": number_text(row["before"]), "Pattern start": number_text(row["after"]),
+        "Order types, uniform": row["types_before"], "Order types, pattern": row["types_after"],
+        "p-value": f"{row['p']:.2g}"} for row in rows]), hide_index=True)
+    st.caption("Median evaluations until the first valid configuration. The runs that produced the "
+               "dataset, from which the patterns were learned, are not counted.")
+    return rows
+
+
+# --------------------------------------------------------------------------
+# Conclusion 2. Discussion
+# --------------------------------------------------------------------------
+
+def part_discussion(seed, rows):
+    heading("discussion")
+    configs, analysis = current_analysis(seed)
+    with st.spinner("Checking the patterns on random configurations..."):
+        check = cached_pattern_check(seed=seed)
+    ga = {row["target"]: row for row in rows if row["method"] == "ga"}
+    best = {target: min((row for row in rows if row["target"] == target),
+                        key=lambda row: row["after"]) for target in TARGETS}
+    in_pattern = int(np.isin(analysis["layers"], LAYER_PATTERNS).sum())
+    share_valid = check["valid_in_pattern"] / (
+        check["valid_in_pattern"] + check["share_in_pattern"] * (check["n"] - check["n_valid"]))
+    quads = "; ".join(f"{pattern}: {a:.1f} against {b:.1f}"
+                      for pattern, (a, b) in check["quads"].items())
+    sentence = " ".join(
+        f"On the {target} target the median of the genetic algorithm went from "
+        f"{number_text(row['before'])} to {number_text(row['after'])} evaluations."
+        for target, row in ga.items())
+    st.markdown(f"""
+**Common structure.** {in_pattern} of the {len(configs)} configurations in the dataset, and
+{check['valid_in_pattern']} of the {check['n_valid']} valid ones among {check['n']:,} uniform random
+configurations, have the layers 3-4-1 or 4-4.
+
+**Features that avoid a convex pentagon.** Every valid configuration found has the layer pattern, but the pattern is not enough: about
+{check['share_in_pattern']:.0%} of random configurations have it, and only about {share_valid:.1%} of
+those are valid. Within one pattern, valid configurations have fewer convex quadrilaterals
+({quads}). For 8 points, the number of convex quadrilaterals equals
+14 + (groups of five with one inside point + 2 × convex pentagons) / 2, so a configuration
+without a convex pentagon has at most 42.
+
+**Strength of the classifier.** The simple rule "outer layer of at most 4 points, second layer of 4" already gets
+{analysis['rule_correct']} of {analysis['n']} configurations right. The high accuracy of the random
+forest therefore mostly reflects the layer pattern.
+
+**Families.** The clusters recover two families, 3-4-1 and 4-4. The further split into
+{N_CLUSTERS} clusters is one of proportions, and it is much coarser than the
+{len({row['type_id'] for row in configs})} order types.
+
+**Effect on the search.** {sentence} The lowest median with a pattern start was
+{number_text(best['basic']['after'])} on the basic target ({METHOD_LABEL[best['basic']['method']].lower()})
+and {number_text(best['robust']['after'])} on the robust target
+({METHOD_LABEL[best['robust']['method']].lower()}).
+
+**Conjecture.** Every set of 8 points in general position without a convex pentagon has the convex
+layers 3-4-1 or 4-4. This is supported by the experiments only. It could be settled by checking
+the complete list of order types of 8 points.
+
+**Sixteen points without a convex hexagon.** Not tested here. The same method applies, but each
+configuration has 8,008 groups of six points to check instead of 56 groups of five, so a faster check
+and a smoother fitness function would be needed.
+""")
+
+
+# --------------------------------------------------------------------------
 # Page layout
 # --------------------------------------------------------------------------
 
 def main():
-    st.set_page_config(page_title="Erdős–Szekeres project, Part I")
-    bars = "".join(f'<a class="menu-bar" href="#{anchor}" target="_self">{title}</a>'
-                   for anchor, title in PARTS.items())
+    st.set_page_config(page_title="Erdős–Szekeres project")
+    bars = "".join(
+        f'<a class="menu-bar menu-person" href="#{person}" target="_self">{name}</a>'
+        + "".join(f'<a class="menu-bar" href="#{part}" target="_self">{PARTS[part]}</a>'
+                  for part in parts)
+        for person, (name, _, parts) in SECTIONS.items())
     st.sidebar.markdown(MENU_STYLE + bars, unsafe_allow_html=True)
     seed = int(st.sidebar.number_input("Random seed", min_value=0, max_value=999_999,
                                        value=SEED, step=1))
 
-    st.title("Erdős–Szekeres project, Part I")
+    st.title("Erdős–Szekeres project")
+    section("watcharapol")
     part_source_code(seed)
     part_collection(seed)
     part_visualizations(seed)
     part_comparison(seed)
+
+    section("thanawat")
+    part_analysis_code()
+    part_clustering(seed)
+    part_patterns(seed)
+    part_interpretation(seed)
+
+    section("conclusion")
+    rows = part_guided_search(seed)
+    part_discussion(seed, rows)
 
 
 if __name__ == "__main__":
