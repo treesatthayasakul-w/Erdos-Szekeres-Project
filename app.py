@@ -1028,9 +1028,8 @@ SECTIONS = {
     "thanawat": (("Thanawat", "Thanawat"),
                  ("Data science and pattern recognition",) * 2,
                  ("analysis-code", "clustering", "patterns", "interpretation")),
-    "conclusion": (("Conclusion", "บทสรุป"),
-                   ("Joint analysis by Watcharapol and Thanawat",
-                    "วิเคราะห์ร่วมกันโดย Watcharapol และ Thanawat"),
+    "conclusion": (("Conclusion",) * 2,
+                   ("Joint analysis by Watcharapol and Thanawat",) * 2,
                    ("guided-search", "discussion")),
 }
 PARTS = {
@@ -1042,9 +1041,8 @@ PARTS = {
     "clustering": ("2. Clustering and pattern recognition results",) * 2,
     "patterns": ("3. Visualizations of geometric patterns",) * 2,
     "interpretation": ("4. Interpretation of the observed structures",) * 2,
-    "guided-search": ("1. Search guided by the patterns",
-                      "1. การค้นหาที่ใช้โครงสร้างช่วยนำทาง"),
-    "discussion": ("2. Overall discussion", "2. อภิปรายผลภาพรวม"),
+    "guided-search": ("1. Search guided by the patterns",) * 2,
+    "discussion": ("2. Overall discussion",) * 2,
 }
 
 MENU_STYLE = """<style>
@@ -1225,7 +1223,7 @@ def part_collection(seed):
     right.download_button(L("Download order_types.csv", "ดาวน์โหลด order_types.csv"), csv_bytes(types),
                           "order_types.csv", "text/csv")
 
-    st.subheader(L("Random comparison dataset", "ชุดข้อมูลสุ่มสำหรับเปรียบเทียบ"))
+    st.subheader("Random comparison dataset")
     n = st.select_slider(L("Number of random configurations", "จำนวนรูปแบบที่สุ่ม"), options=[100, 200, 500, 1000],
                          value=200, key="random_size")
     rows = cached_random_dataset(n, seed)
@@ -1257,7 +1255,7 @@ def part_visualizations(seed):
     heading("visualizations")
     _, configs, _ = collection(st.session_state.get("collection_runs", 500), seed)
 
-    st.subheader(L("One valid configuration of every order type", "ตัวอย่างรูปแบบที่ไม่มีห้าเหลี่ยมนูนของแต่ละ Order type"))
+    st.subheader("One valid configuration of every order type")
     firsts = {}
     for row in configs:
         firsts.setdefault(row["type_id"], row)
@@ -1265,7 +1263,7 @@ def part_visualizations(seed):
                      [f"{row['type_id']}  ({row['layers']})" for row in firsts.values()],
                      columns=8))
 
-    st.subheader(L("Individual configurations", "ดูทีละรูปแบบ"))
+    st.subheader("Individual configurations")
     random_rows = cached_random_dataset(st.session_state.get("random_size", 200), seed)
     explore(random_rows, configs, seed)
 
@@ -1654,7 +1652,7 @@ THANAWAT = Path(__file__).with_name("thanawat")
 
 def part_clustering():
     heading("clustering")
-    st.subheader(L("Clustering", "การจัดกลุ่ม (Hierarchical Clustering และ PCA)"))
+    st.subheader("Clustering")
     st.markdown(L("Hierarchical clustering (Ward's method, k = 4) of the 129 valid configurations, "
                   "using 11 features that do not depend on position or scale.",
                   "นำรูปแบบการจัดวางจุด 8 จุดที่ไม่มีห้าเหลี่ยมนูน 129 รูปแบบ มาสกัดคุณลักษณะทางเรขาคณิต 11 ตัว"
@@ -1679,7 +1677,7 @@ def part_clustering():
   โดย PC1 เป็นตัวแบ่งหลักระหว่าง 4-4 กับ 3-4-1
 """))
 
-    st.subheader(L("Classification", "การจำแนกประเภท (Random Forest)"))
+    st.subheader("Classification")
     st.markdown(L("Random forest with 500 trees, trained on 80% of the configurations and tested on "
                   "the other 20% (64 configurations).",
                   "Random Forest 500 ต้น แบ่งชุดฝึกสอนร้อยละ 80 และชุดทดสอบร้อยละ 20 (64 ตัวอย่าง)"))
@@ -1694,7 +1692,7 @@ def part_clustering():
                                L("Actual: ", "ค่าจริง: ") + without: [0, 25]}), hide_index=True)
     st.caption("95% CI 0.9160–0.9996, Kappa 0.9674, Balanced Accuracy 98.72%")
 
-    st.subheader(L("Feature importance", "ความสำคัญของคุณลักษณะทางเรขาคณิต"))
+    st.subheader("Feature importance")
     st.image(THANAWAT / "feature_importance.png")
     st.markdown(L("""
 The four most important features:
@@ -1720,14 +1718,13 @@ The four most important features:
 
 def part_patterns():
     heading("patterns")
-    st.subheader(L("4-4: quadrilateral inside a quadrilateral", "4-4: สี่เหลี่ยมซ้อนสี่เหลี่ยม"))
+    st.subheader("4-4: quadrilateral inside a quadrilateral")
     st.image(THANAWAT / "structure_4-4.png")
     st.markdown(L("The outer layer (solid blue) is P1, P2, P5, P8. The second layer (dashed green) is "
                   "P3, P4, P6, P7.",
                   "เปลือกนูนชั้นนอกสุด (เส้นทึบสีฟ้า) คือ P1, P2, P5, P8 และเปลือกนูนชั้นที่ 2 "
                   "(เส้นประสีเขียว) คือ P3, P4, P6, P7"))
-    st.subheader(L("3-4-1: triangle, quadrilateral, centre point",
-                   "3-4-1: สามเหลี่ยม-สี่เหลี่ยม-จุดศูนย์กลาง"))
+    st.subheader("3-4-1: triangle, quadrilateral, centre point")
     st.image(THANAWAT / "structure_3-4-1.png")
     st.markdown(L("The outer layer (solid blue) is P1, P2, P8. The second layer (dashed green) is "
                   "P3, P5, P6, P7. P4 is the single point inside.",
@@ -1893,7 +1890,7 @@ def main():
                                        value=SEED, step=1, key="seed"))
 
     title, language = st.columns([12, 1], vertical_alignment="center")
-    title.title(L("Erdős–Szekeres project", "โครงงาน Erdős–Szekeres"))
+    title.title("Erdős–Szekeres project")
     language.button("", icon=":material/translate:", key="language", on_click=switch_language,
                     help=L("ภาษาไทย", "English"))
     section("watcharapol")
