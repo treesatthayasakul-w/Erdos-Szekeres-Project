@@ -1632,11 +1632,9 @@ def part_analysis_code():
             show_code(script[script.index(start):stop].strip())
     st.download_button(L("Download the R script (thanawat_analysis.R)", "ดาวน์โหลดโค้ด R (thanawat_analysis.R)"), script,
                        "thanawat_analysis.R", "text/plain")
-    st.caption(L("The results in this section are Thanawat's own, run in R on the datasets of this page "
-                 "at Random seed = 1 (129 valid and 200 random configurations). They do not change "
-                 "with the settings of the page.",
-                 "ผลในส่วนนี้เป็นผลของ Thanawat ที่รันใน R โดยใช้ชุดข้อมูลของเว็บนี้ที่ Random seed = 1 "
-                 "(รูปแบบที่ไม่มีห้าเหลี่ยมนูน 129 รูปแบบ และรูปแบบสุ่ม 200 รูปแบบ) "
+    st.caption(L("The results in this section were run in R on the datasets of this page at Seed = 1, "
+                 "so they do not change with the settings of the page.",
+                 "ผลในส่วนนี้เป็นผลที่รันด้วยภาษา R โดยใช้ชุดข้อมูลของเว็บนี้ที่ Seed = 1 "
                  "จึงไม่เปลี่ยนตามการตั้งค่าบนเว็บ"))
     st.dataframe(pd.DataFrame([{L("Name in the code", "ชื่อในโค้ด"): name,
                                 L("Geometric feature", "คุณลักษณะทางเรขาคณิต"): say(text)}
